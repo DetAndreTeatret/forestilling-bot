@@ -5,7 +5,8 @@ import {setupMailServices} from "./google/mail.js"
 import {discordClient, startDiscordClient} from "./discord/client.js"
 import {update} from "./discord/commands/update.js"
 import {ConsoleLogger} from "./util/logging.js"
-import {setupMessageQueue, shutdownMessageQueue} from "./announcement/messageQueue.js"
+import {setupMessageQueue, shutdownMessageQueue} from "./queue/messageQueue.js"
+import {registerNagJobs} from "./announcement/nagJobs.js"
 import {setupGoogleServices} from "./google/clients.js"
 
 start().then(() => {
@@ -31,11 +32,12 @@ async function start() {
 
     setupConfig()
     await createTables()
+    setupMessageQueue() // Sets up BullMQ, used by announcements and the monthly reminder
     await startDiscordClient() // Populates discord client global
     await setupScraper()
     setupGoogleServices() // Populates google clients and auth, needs to be before mail setup
     await setupMailServices()
-    setupMessageQueue()
+    registerNagJobs()
 
     STARTING = false
 }

@@ -15,7 +15,7 @@ import {
 } from "../database/announcement.js"
 import {discordClient, postUrgentDebug} from "../discord/client.js"
 import {Logger} from "../util/logging.js"
-import {addNagJob, deleteNagJobs} from "./messageQueue.js"
+import {addNagJob, deleteNagJobs} from "./nagJobs.js"
 import {renderDateMMDDhh} from "../util/date.js"
 
 const DAY_IN_MILLISECONDS = 24*60*60*1000

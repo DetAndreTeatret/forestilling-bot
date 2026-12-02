@@ -5,10 +5,8 @@ import {
     StringSelectMenuBuilder,
     StringSelectMenuOptionBuilder,
 } from "discord.js"
-import {
-    getAllJobs,
-    NagInitiationJobData
-} from "../../announcement/messageQueue.js"
+import {getAllJobs} from "../../queue/messageQueue.js"
+import {NagInitiationJobData} from "../../announcement/nagJobs.js"
 import {inspect} from "util"
 import {needAllAnnouncementContents} from "../../database/announcement.js"
 

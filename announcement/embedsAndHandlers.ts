@@ -23,7 +23,7 @@ import {
     needResponseData, removeNonRespondant,
     switchResponse
 } from "../database/announcement.js"
-import {getAllJobs, jobToString} from "./messageQueue.js"
+import {getAllJobs, jobToString} from "../queue/messageQueue.js"
 import {ConsoleLogger} from "../util/logging.js"
 
 /*
