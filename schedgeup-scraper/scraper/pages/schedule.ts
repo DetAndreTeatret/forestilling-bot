@@ -1,6 +1,6 @@
 import {Page} from "puppeteer"
 import {DateRange} from "../../common/date.js"
-import {getSchedgeUpPage, navigateToUrl} from "../browser.js"
+import {currentPage, navigateToUrl, withSchedgeUpPage} from "../browser.js"
 import {EnvironmentVariable, needEnvVariable} from "../../common/config.js"
 
 // YYYY-MM-DD
@@ -31,14 +31,15 @@ export class ScheduleEventInfo {
  * @param includeUnpostedEvents if unposted events be included in the results
  */
 export async function getEventInfos(dateRange: DateRange, includeUnpostedEvents: boolean) {
-    const pageAndReleaser = await getSchedgeUpPage()
+    return withSchedgeUpPage(() => getEventInfosOnPage(dateRange, includeUnpostedEvents))
+}
+
+async function getEventInfosOnPage(dateRange: DateRange, includeUnpostedEvents: boolean) {
     const dateStrings: string[] = []
     if (dateRange.isSingleMonth()) {
         console.log("Getting event ids for month " + dateRange.dateFrom.getMonth())
-        await navigateToSchedule(pageAndReleaser.page())
-        const scheduleEventInfos = await scrapeSchedule(pageAndReleaser.page(), includeUnpostedEvents, dateRange)
-        pageAndReleaser.release()
-        return scheduleEventInfos
+        await navigateToSchedule(currentPage())
+        return await scrapeSchedule(currentPage(), includeUnpostedEvents, dateRange)
     } else {
         console.log("Getting event ids for range " + dateRange.toString())
         let fromMonth = dateRange.dateFrom.getMonth(), fromYear = dateRange.dateFrom.getFullYear()
@@ -55,13 +56,12 @@ export async function getEventInfos(dateRange: DateRange, includeUnpostedEvents:
 
     const infos: ScheduleEventInfo[] = []
     for await (const date of dateStrings) {
-        await navigateToSchedule(pageAndReleaser.page(), date)
-        for await (const info of await scrapeSchedule(pageAndReleaser.page(), includeUnpostedEvents, dateRange)) {
+        await navigateToSchedule(currentPage(), date)
+        for await (const info of await scrapeSchedule(currentPage(), includeUnpostedEvents, dateRange)) {
             infos.push(info)
         }
     }
 
-    pageAndReleaser.release()
     return infos
 }
 

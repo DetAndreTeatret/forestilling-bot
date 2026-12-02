@@ -1,4 +1,4 @@
-import {getSchedgeUpPage, navigateToUrl} from "../browser.js"
+import {currentPage, withSchedgeUpPage, navigateToUrl} from "../browser.js"
 import {ScheduleEventInfo} from "./schedule.js"
 
 const EVENT_ASSIGN_FORMAT = "https://www.schedgeup.com/assignments/%s/edit"
@@ -40,16 +40,19 @@ export class Event {
 }
 
 export async function scrapeEvents(eventInfos: ScheduleEventInfo[]) {
-    const pageAndReleaser = await getSchedgeUpPage()
+    return withSchedgeUpPage(() => scrapeEventsOnPage(eventInfos))
+}
+
+async function scrapeEventsOnPage(eventInfos: ScheduleEventInfo[]) {
     const events: Event[] = []
     for (let i = 0; i < eventInfos.length; i++) {
         const id = eventInfos[i].id
         const usersSelector = ".assignedUsers"
         console.log("Extracting users from " + id)
-        await navigateToUrl(pageAndReleaser.page(), EVENT_ASSIGN_FORMAT.replace("%s", id))
+        await navigateToUrl(currentPage(), EVENT_ASSIGN_FORMAT.replace("%s", id))
 
         // Fetch the workers currently assigned to this show
-        const workers = JSON.parse(await pageAndReleaser.page().$$eval(usersSelector, (events) => {
+        const workers = JSON.parse(await currentPage().$$eval(usersSelector, (events) => {
 
             // Duplicate since browser can not see our class
             class Worker {
@@ -122,7 +125,7 @@ export async function scrapeEvents(eventInfos: ScheduleEventInfo[]) {
         }
 
         // Fetch the name of this show
-        const moreInfo: MoreEventInfo = JSON.parse(await pageAndReleaser.page().$eval(".assign > .formHeader", (element, eventDate) => {
+        const moreInfo: MoreEventInfo = JSON.parse(await currentPage().$eval(".assign > .formHeader", (element, eventDate) => {
             const nodes = element.querySelectorAll(".subtitle")
 
             const title = element.firstElementChild?.firstElementChild?.textContent
@@ -158,6 +161,5 @@ export async function scrapeEvents(eventInfos: ScheduleEventInfo[]) {
         events.push(new Event(id, moreInfo.title, moreInfo.subtitle, workers, eventInfos[i].showtemplateId, eventInfos[i].eventCallTime, moreInfo.eventStartTime, moreInfo.eventEndTime))
     }
 
-    pageAndReleaser.release()
     return events
 }

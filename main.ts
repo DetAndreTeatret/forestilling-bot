@@ -3,6 +3,7 @@ import {EnvironmentVariable, isDebugEnabled, needEnvVariable, setupConfig} from 
 import {setupScraper} from "schedgeup-scraper"
 import {setupMailServices} from "./google/mail.js"
 import {discordClient, startDiscordClient} from "./discord/client.js"
+import {startDaemon} from "./discord/daemon.js"
 import {update} from "./discord/commands/update.js"
 import {ConsoleLogger} from "./util/logging.js"
 import {setupMessageQueue, shutdownMessageQueue} from "./queue/messageQueue.js"
@@ -19,6 +20,11 @@ start().then(() => {
             .then(guild => {
                 update(guild, new ConsoleLogger("[FirstUpdate]"))
                     .then(() => console.log("Finished first update and startup of update/delete daemon"))
+                    .catch(async error => {
+                        // Start the daemon anyway, so a failed first update (e.g. SchedgeUp is down) is tried again later
+                        console.error(error)
+                        await startDaemon()
+                    })
             })
     }
 })

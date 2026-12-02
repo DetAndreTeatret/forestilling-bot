@@ -1,8 +1,9 @@
 import {Page} from "puppeteer"
-import {navigateToUrl} from "../browser.js"
+import {gotoWithRetries} from "../browser.js"
 import {EnvironmentVariable, needEnvVariable} from "../../common/config.js"
 
 const LOGIN_URL = "https://www.schedgeup.com/login"
+const LOGIN_TIMEOUT = 1000 * 30
 
 // css selectors
 
@@ -15,7 +16,8 @@ const loginBtn = "input[type=\"submit\"]"
  */
 export async function loginSchedgeUp(page: Page) {
     console.log("Starting SchedgeUp login process...")
-    await navigateToUrl(page, LOGIN_URL)
+    // Must not create new pages on errors, since that would start a new login
+    await gotoWithRetries(page, LOGIN_URL, [2000], LOGIN_TIMEOUT)
 
     console.log("Entering login info...")
     await page.type(emailInput, needEnvVariable(EnvironmentVariable.SCHEDGEUP_EMAIL))
@@ -23,7 +25,7 @@ export async function loginSchedgeUp(page: Page) {
     console.log("Submitting login info...")
     await page.click(loginBtn)
     console.log("Wait for navigation after login...")
-    await page.waitForNavigation()
+    await page.waitForNavigation({timeout: LOGIN_TIMEOUT})
     if (page.url().includes("login")) {
         throw new Error("Login failed!! :(")
     }

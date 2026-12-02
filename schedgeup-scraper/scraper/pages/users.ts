@@ -1,5 +1,5 @@
 import {Page} from "puppeteer"
-import {getSchedgeUpPage, navigateToUrl} from "../browser.js"
+import {currentPage, withSchedgeUpPage, navigateToUrl} from "../browser.js"
 import {EnvironmentVariable, getEnvVariable, needEnvVariable} from "../../common/config.js"
 import {AsYouType, CountryCode, isValidPhoneNumber} from "libphonenumber-js"
 
@@ -26,10 +26,13 @@ class SchedgeUpUser {
  * @param users user ids to include in the result, will ignore all users not included in this array if present
  */
 export async function scrapeUsers(users?: string[]): Promise<SchedgeUpUser[]> {
-    const pageAndReleaser = await getSchedgeUpPage()
-    await navigateToUsers(pageAndReleaser.page())
+    return withSchedgeUpPage(() => scrapeUsersOnPage(users))
+}
 
-    const pages = await pageAndReleaser.page().$("div.pages")
+async function scrapeUsersOnPage(users?: string[]): Promise<SchedgeUpUser[]> {
+    await navigateToUsers(currentPage())
+
+    const pages = await currentPage().$("div.pages")
     if (!pages) throw new Error("Could not find pages div")
 
     const pagesAmount = await pages.evaluate(el => el.children.length)
@@ -38,11 +41,11 @@ export async function scrapeUsers(users?: string[]): Promise<SchedgeUpUser[]> {
     for (let i = 0; i < pagesAmount; i++) {
         // Only switch page if not parsing the very first page (we're already on that one)
         if (i !== 0) {
-            await navigateToUsers(pageAndReleaser.page(), i + 1)
+            await navigateToUsers(currentPage(), i + 1)
         }
 
 
-        schedgeUpUsers.push(...JSON.parse(await pageAndReleaser.page().$eval("table.infoTable", (result, userIds) => {
+        schedgeUpUsers.push(...JSON.parse(await currentPage().$eval("table.infoTable", (result, userIds) => {
 
                 const users: SchedgeUpUser[] = []
 
@@ -170,7 +173,6 @@ export async function scrapeUsers(users?: string[]): Promise<SchedgeUpUser[]> {
             )
     }
 
-    pageAndReleaser.release()
     return schedgeUpUsers
 }
 

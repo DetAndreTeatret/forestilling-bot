@@ -28,7 +28,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
         if (await isDayTimeShow(templateIdOrShowName, "null")) {
             await removeDayTimeShow(templateIdOrShowName)
             await interaction.reply("Removed " + templateIdOrShowName.toLowerCase() + " from the list of day time shows")
-            update(interaction.guild!, new ConsoleLogger("[UpdateFromDaytimeShowChange]"), true)
+            update(interaction.guild!, new ConsoleLogger("[UpdateFromDaytimeShowChange]"), true).catch(console.error)
         } else {
             await interaction.reply("That template id or show name is **not** registered as a daytime show!")
         }
@@ -39,7 +39,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
         } else {
             await addDayTimeShow(templateIdOrShowName)
             await interaction.reply("Added " + templateIdOrShowName.toLowerCase() + " to the list of day time shows")
-            update(interaction.guild!, new ConsoleLogger("[UpdateFromDaytimeShowChange]"), true)
+            update(interaction.guild!, new ConsoleLogger("[UpdateFromDaytimeShowChange]"), true).catch(console.error)
         }
     }
 }
