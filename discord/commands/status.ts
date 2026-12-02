@@ -1,5 +1,5 @@
 import {ChatInputCommandInteraction, SlashCommandBuilder} from "discord.js"
-import {EDITION} from "../../main.js"
+import {EDITION} from "../../util/state.js"
 
 
 export const data = new SlashCommandBuilder()

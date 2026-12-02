@@ -6,6 +6,7 @@ import {discordClient, startDiscordClient} from "./discord/client.js"
 import {update} from "./discord/commands/update.js"
 import {ConsoleLogger} from "./util/logging.js"
 import {setupMessageQueue, shutdownMessageQueue} from "./queue/messageQueue.js"
+import {markStarted, setEdition} from "./util/state.js"
 import {registerNagJobs} from "./announcement/nagJobs.js"
 import {setupGoogleServices} from "./google/clients.js"
 
@@ -22,24 +23,23 @@ start().then(() => {
     }
 })
 
-export let EDITION: string
-export let STARTING = true
-
 async function start() {
-    EDITION = await findEdition()
+    const edition = await findEdition()
+    setEdition(edition)
     console.log("Starting forestilling-bot...")
-    console.log("Edition: " + EDITION)
+    console.log("Edition: " + edition)
 
     setupConfig()
     await createTables()
-    setupMessageQueue() // Sets up BullMQ, used by announcements and the monthly reminder
     await startDiscordClient() // Populates discord client global
     await setupScraper()
     setupGoogleServices() // Populates google clients and auth, needs to be before mail setup
     await setupMailServices()
     registerNagJobs()
+    // Starts processing jobs right away, so all handlers and everything they use must be set up before this
+    setupMessageQueue()
 
-    STARTING = false
+    markStarted()
 }
 
 async function stop(code: number, signal?: string) {

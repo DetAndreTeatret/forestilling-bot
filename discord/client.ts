@@ -12,7 +12,7 @@ import {
 import path from "node:path"
 import fs from "node:fs"
 import {EnvironmentVariable, needEnvVariable} from "../util/config.js"
-import {STARTING} from "../main.js"
+import {STARTING} from "../util/state.js"
 import {handleFoodConversation, handleFoodMessageButtons} from "./food.js"
 import {handleFoodOrderButtons} from "./commands/orderfood.js"
 import {checkPermission, PermissionLevel} from "./permission.js"
