@@ -21,7 +21,7 @@ import {
 import {
     addNonRespondant, AnnouncementContentData, editAnnouncement, needAnnouncementContent, needNaggingData,
     needResponseData, removeNonRespondant,
-    switchResponse
+    shouldRespond, switchResponse
 } from "../database/announcement.js"
 import {getAllJobs, jobToString} from "../queue/messageQueue.js"
 import {ConsoleLogger} from "../util/logging.js"
@@ -305,6 +305,9 @@ export async function handleAnnouncementReaction(announcementMessage: Snowflake,
             }
         }
 
+        // Anyone in the channel can react, but only those who were asked to respond should be tracked
+        if (!shouldRespond(responseData, userID)) return
+
         // If manually removed we can always assume the user shall transition to a "non-respondant"
         if (removed) {
             // If we remove the users other reaction on a switch it fires an event, so we ignore that remove
@@ -312,7 +315,7 @@ export async function handleAnnouncementReaction(announcementMessage: Snowflake,
 
             // User just removed their answer >:(
             console.log("User removed an answer")
-            addNonRespondant(announcementMessage, userID)
+            await addNonRespondant(announcementMessage, userID)
             return
         }
 
@@ -321,15 +324,15 @@ export async function handleAnnouncementReaction(announcementMessage: Snowflake,
             if (existing) {
                 console.log("User switched their answer")
                 // User has at an earlier point reacted another reaction and now they change
-                existing.users.remove(userID)
-                switchResponse(announcementMessage, {
+                await switchResponse(announcementMessage, {
                     respondant: userID,
                     lastResponseTime: Date.now(),
                     lastResponseEmoji: added.emoji.id ?? added.emoji.name ?? "Unknown Emoji"
                 })
+                await existing.users.remove(userID)
             } else {
                 console.log("User added their answer")
-                removeNonRespondant(announcementMessage, userID, {
+                await removeNonRespondant(announcementMessage, userID, {
                     respondant: userID,
                     lastResponseTime: Date.now(),
                     lastResponseEmoji: added.emoji.id ?? added.emoji.name ?? "Unknown Emoji"

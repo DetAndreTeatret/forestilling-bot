@@ -23,7 +23,7 @@ import {
     addNonRespondant,
     isActiveAnnouncementMessage,
     isInactiveAnnouncementMessage,
-    needAllAnnouncementData, removeNonRespondant, RespondantData, switchResponse
+    needAllAnnouncementData, removeNonRespondant, RespondantData, shouldRespond, switchResponse
 } from "../database/announcement.js"
 import {
     handleAnnouncementEditButton, handleAnnouncementEditRequest, handleAnnouncementEditSubmit,
@@ -108,23 +108,23 @@ export async function startDiscordClient() {
     client.on(Events.Raw, e => {
         if (!STARTING && e.d.guild_id === discordClient.guild.id) {
             if (e.t === DISCORD_RAW_REACTION_EVENTS[0] && e.d.member.user && !e.d.member.user.bot) {
-                isActiveAnnouncementMessage(e.d.message_id).then((isActive) => {
-                    if (isActive) handleAnnouncementReaction(e.d.message_id, e.d.channel_id, {
+                isActiveAnnouncementMessage(e.d.message_id).then(async (isActive) => {
+                    if (isActive) await handleAnnouncementReaction(e.d.message_id, e.d.channel_id, {
                         type: e.t,
                         id: e.d.emoji.id,
                         name: e.d.emoji.name
                     }, e.d.member.user.id)
-                })
+                }).catch(console.error)
             }
 
             if (e.t === DISCORD_RAW_REACTION_EVENTS[1]) {
-                isActiveAnnouncementMessage(e.d.message_id).then((isActive) => {
-                    if (isActive) handleAnnouncementReaction(e.d.message_id, e.d.channel_id, {
+                isActiveAnnouncementMessage(e.d.message_id).then(async (isActive) => {
+                    if (isActive) await handleAnnouncementReaction(e.d.message_id, e.d.channel_id, {
                         type: e.t,
                         id: e.d.emoji.id,
                         name: e.d.emoji.name
                     }, e.d.user_id)
-                })
+                }).catch(console.error)
             }
 
             // To try and be as predictable as possible, we deny emoji reactions to messages that belongs to old announcements.
@@ -289,6 +289,9 @@ export async function startDiscordClient() {
         }
 
         reactionsByUser.forEach((userReactions, snowflake) => {
+            // Anyone in the channel can react, but only those who were asked to respond should be tracked
+            if (!shouldRespond(announcement, snowflake)) return
+
             // Users who appear once, are either unchanged or new respondants!
             if (userReactions.length === 1) {
                 // Check if response is new or old

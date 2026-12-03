@@ -85,6 +85,13 @@ export interface AnnouncementResponseData {
     respondantData: RespondantData[]
 }
 
+/**
+ * Is this user supposed to respond to the announcement? Everyone who is has either not responded yet or has a stored response.
+ */
+export function shouldRespond(data: AnnouncementResponseData, userID: Snowflake) {
+    return data.nonRespondants.includes(userID) || data.respondantData.some(d => d.respondant === userID)
+}
+
 export async function needResponseData(announcementMessageID: Snowflake): Promise<AnnouncementResponseData> {
     const result = await selectEntry("Announcements", "AnnouncementDiscordMessageSnowflake=\"" + announcementMessageID + "\"", ["LegalEmojies", "NonRespondants", "RespondantData"])
     if (!result || !isValidEmojiSetKey(result["LegalEmojies"])) throw new Error("Error when fetching nagging data of announcement " + result)
