@@ -1,14 +1,16 @@
 import {needNotNullOrUndefined} from "../util/util.js"
 import {
     ComponentType,
-    ContainerBuilder, EmbedBuilder,
+    ContainerBuilder, DiscordAPIError, EmbedBuilder,
     GuildChannel,
     GuildMember,
     InteractionWebhook,
     MessageFlagsBitField,
+    RESTJSONErrorCodes,
     Snowflake, TextChannel
 } from "discord.js"
 import {
+    AnnouncementNaggingData,
     createDatabaseAnnouncement,
     deactivateDatabaseAnnouncement,
     needAnnouncementData
@@ -211,35 +213,25 @@ export async function activateAnnouncement(announcement: Announcement, channel: 
  * the bot will not prevent any users from deleting it.
  * @param reason why is the announcement stopped? The reason is preceded with "fordi"
  * @param logger
- * @return true if the original message was deleted
+ * @return true if the original message was deleted, or already gone
  */
 export async function stopAnnouncement(announcementID: number, deleteMessage: boolean, reason: string, logger: Logger) {
     // If not, time to deactivate!
     // To preserve the state of the announcement with reactions at the time it is marked as completed, we send a message to the announcement OP.
 
     const announcement = await needAnnouncementData(announcementID)
-    const channel = await discordClient.guild.channels.fetch(announcement.announcementChannelID)
-    if (!channel || !channel.isTextBased()) throw Error("Cant find announcement message when trying to close announcement")
-    const message = await channel.messages.fetch(announcement.announcementMessageID)
-    // Map users to each reaction name
-    const reactionsMapped: Map<string, Snowflake[]> = new Map()
-    for (const reaction0 of message.reactions.cache) {
-        const reaction = reaction0[1]
-        const users = await Promise.all((await reaction.users.fetch()).filter(user => !user.bot).map(user => discordClient.guild.members.fetch(user)))
-        const members = users.map(member => member.nickname ?? member.displayName)
-        if (!reaction.emoji.name) {
-            throw new Error("Emoji has no name??")
-        }
-
-        if (users.length === 0) members.push("Ingen har reagert med denne")
-
-        reactionsMapped.set(reaction.emoji.name, members)
+    let reactionsText: string
+    try {
+        reactionsText = await renderReactions(announcement.announcementChannelID, announcement.announcementMessageID)
+    } catch (error) {
+        // The announcement should still be stopped, or the nagging would go on forever
+        console.error(error)
+        reactionsText = isDeletedError(error) ? "Fant ingen reaksjoner, den orginale meldingen er slettet" : "Klarte ikke å hente reaksjonene"
     }
-    const reactionsMappedText = Array.from(reactionsMapped).map(entry => `${entry[0]}:\n${entry[1].join(", ")}`).join("\n")
 
     await logger.logLine(`Announcement with title ${announcement.title} is now complete.`)
     await logger.logLine("At the time of completion the announcement had the following reactions:")
-    await logger.logLine(reactionsMappedText)
+    await logger.logLine(reactionsText)
 
     let messageDeleted = false
     if (deleteMessage) {
@@ -247,6 +239,7 @@ export async function stopAnnouncement(announcementID: number, deleteMessage: bo
         const channel = discordClient.guild.channels.resolve(announcement.announcementChannelID)
         if (!channel || !channel.isTextBased()) {
             logger.logWarning(`Could not find channel of original announcement message! ${channel && !channel?.isTextBased() ? "Is non-text type " + channel.type + ". " : ""} Ignoring delete request`)
+            messageDeleted = !channel // The message is gone if the channel is
         } else {
             try {
                 await channel.messages.delete(announcement.announcementMessageID)
@@ -254,11 +247,27 @@ export async function stopAnnouncement(announcementID: number, deleteMessage: bo
             } catch (error) {
                 // The announcement should still be stopped
                 console.error(error)
+                messageDeleted = isDeletedError(error)
             }
         }
 
     }
 
+    try {
+        await sendStopReport(announcement, reason, reactionsText)
+    } catch (error) {
+        // The owner might have blocked direct messages
+        console.error(error)
+    }
+
+    // To be safe we flush the job queue for related jobs
+    deleteNagJobs(announcement.id)
+    await deactivateDatabaseAnnouncement(announcement.id, announcement.announcementMessageID)
+
+    return messageDeleted
+}
+
+async function sendStopReport(announcement: AnnouncementNaggingData, reason: string, reactionsText: string) {
     const report = new ContainerBuilder({
         components: [
             {
@@ -269,7 +278,7 @@ export async function stopAnnouncement(announcementID: number, deleteMessage: bo
                 type: ComponentType.Separator
             },
             {
-                content: reactionsMappedText,
+                content: reactionsText,
                 type: ComponentType.TextDisplay
             },
         ]
@@ -284,14 +293,49 @@ export async function stopAnnouncement(announcementID: number, deleteMessage: bo
         })
     } else {
         await postUrgentDebug("Ooops could not find original announcement owner? ID: " + announcement.originalNagger + ". Announcement stop report will follow")
-        await postUrgentDebug("Reason " + reason + ". Reactions: " + reactionsMappedText)
+        await postUrgentDebug("Reason " + reason + ". Reactions: " + reactionsText)
+    }
+}
+
+/**
+ * Lists who has reacted with what on an announcement message, throws if the message can't be fetched
+ */
+async function renderReactions(channelID: Snowflake, messageID: Snowflake) {
+    const channel = await discordClient.guild.channels.fetch(channelID)
+    if (!channel || !channel.isTextBased()) throw new Error("Cant find announcement channel when trying to close announcement")
+    // Forced, since the bot is not told when messages are deleted and might still have it cached
+    const message = await channel.messages.fetch({message: messageID, force: true})
+
+    const lines: string[] = []
+    for (const reaction of message.reactions.cache.values()) {
+        const users = (await reaction.users.fetch()).filter(user => !user.bot)
+        const names = await Promise.all(users.map(user => discordClient.guild.members.fetch(user)
+            .then(member => member.nickname ?? member.displayName)
+            .catch(() => user.displayName))) // Probably left the server
+        lines.push(`${reaction.emoji.name}:\n${names.length > 0 ? names.join(", ") : "Ingen har reagert med denne"}`)
     }
 
-    // To be safe we flush the job queue for related jobs
-    deleteNagJobs(announcement.id)
-    await deactivateDatabaseAnnouncement(announcement.id, announcement.announcementMessageID)
+    return lines.length > 0 ? lines.join("\n") : "Ingen reaksjoner"
+}
 
-    return messageDeleted
+/**
+ * Checks if the message (or the channel) of an announcement is deleted. Returns false if it is unknown, e.g. if Discord is down
+ */
+export async function isAnnouncementMessageDeleted(channelID: Snowflake, messageID: Snowflake) {
+    try {
+        const channel = await discordClient.guild.channels.fetch(channelID)
+        // Forced, since the bot is not told when messages are deleted and might still have it cached
+        if (channel?.isTextBased()) await channel.messages.fetch({message: messageID, force: true})
+        return false
+    } catch (error) {
+        if (isDeletedError(error)) return true
+        console.error(error)
+        return false
+    }
+}
+
+function isDeletedError(error: unknown) {
+    return error instanceof DiscordAPIError && (error.code === RESTJSONErrorCodes.UnknownMessage || error.code === RESTJSONErrorCodes.UnknownChannel)
 }
 
 export function parseAnnouncementDeadline(deadline: string) {

@@ -4,7 +4,7 @@ import {DatabaseUser, fetchUser} from "../database/user.js"
 import {sendNagMail} from "../google/mail.js"
 import {Snowflake} from "discord.js"
 import {needNaggingData} from "../database/announcement.js"
-import {naggingRules, stopAnnouncement} from "./announcement.js"
+import {isAnnouncementMessageDeleted, naggingRules, stopAnnouncement} from "./announcement.js"
 import {scrapeUsers} from "schedgeup-scraper"
 import {addJob, quickPrettyMs, registerJobHandler, removeJobs} from "../queue/messageQueue.js"
 
@@ -84,6 +84,12 @@ async function initiateNagging(data: NagInitiationJobData) {
     // If no-one is left to nag just stop the announcement and exit
     if (announcementData.nagWho.length <= 0) {
         await stopAnnouncement(data.announcement, false, "Alle som skal svare har svart!", naggingLogger)
+        return
+    }
+
+    // No one can respond if the message is gone, so there is no point in nagging
+    if (await isAnnouncementMessageDeleted(announcementData.announcementChannelID, announcementData.announcementMessageID)) {
+        await stopAnnouncement(data.announcement, false, "Den orginale meldingen er slettet eller forsvunnet på en annen måte", naggingLogger)
         return
     }
 
@@ -219,7 +225,7 @@ function getNaggingMessageContent(step: number, medium: "Discord" | "Mail", nagg
 }
 
 export function deleteNagJobs(announcementId: number) {
-    removeJobs(job => (job.data as NagJobDataTypes).announcement === announcementId)
+    removeJobs(job => (job.data as NagJobDataTypes).announcement === announcementId).catch(console.error)
 }
 
 /**

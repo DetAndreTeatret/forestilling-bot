@@ -67,9 +67,12 @@ export async function getAllJobs(...excludeStatus: JobState[]) {
         .filter(({status}) => !excludeStatus.includes(status)).map(({job}) => job)
 }
 
+/**
+ * Remove all jobs matching the predicate. Jobs that are currently running can't be removed, and are left to finish.
+ */
 export async function removeJobs(predicate: (job: Job<unknown>) => boolean) {
     const jobs = await queue.getJobs()
-    await Promise.all(jobs.filter(predicate).map(job => job.remove()))
+    await Promise.all(jobs.filter(predicate).map(job => job.remove().catch(error => messageQueueLogger.logWarning("Could not remove job " + job.id + ": " + error))))
 }
 
 export async function jobToString(job: Job<unknown>) {

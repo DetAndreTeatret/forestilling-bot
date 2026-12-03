@@ -21,10 +21,14 @@ import {ConsoleLogger} from "../util/logging.js"
 import {fileURLToPath} from "url"
 import {
     addNonRespondant,
+    AnnouncementContentData,
+    AnnouncementNaggingData,
+    AnnouncementResponseData,
     isActiveAnnouncementMessage,
     isInactiveAnnouncementMessage,
     needAllAnnouncementData, removeNonRespondant, RespondantData, shouldRespond, switchResponse
 } from "../database/announcement.js"
+import {legalEmojiSets} from "../announcement/announcement.js"
 import {
     handleAnnouncementEditButton, handleAnnouncementEditRequest, handleAnnouncementEditSubmit,
     handleAnnouncementReaction, handleAnnouncementTextSubmit,
@@ -263,96 +267,13 @@ export async function startDiscordClient() {
     // This should be done before the BullMQ queue is restarted, in case a nag initiation is about to start
     // and someone responded during downtime
     const announcements = await needAllAnnouncementData()
-    for await (const announcement of announcements) {
-        await logger.logLine(`Checking active announcement ${announcement.title}(${announcement.id}) for changes in reactions`)
-        const announcementChannel = await client.guild.channels.fetch(announcement.announcementChannelID)
-        if (!announcementChannel || announcementChannel.type !== ChannelType.GuildText) {
-            throw new Error("Could not find announcement channel during start mapping of reactions")
-        }
-
-        const announcementMessage = await announcementChannel.messages.fetch(announcement.announcementMessageID)
-
-        const reactions = (await Promise.all(announcementMessage.reactions.cache.map(async reaction => [reaction, await reaction.users.fetch()] as const)))
-
-        // First, we map out all user reactions to see if they appear more than once
-        const reactionsByUser: Map<Snowflake, MessageReaction[]> = new Map()
-
-        for await (const reactionAndUsers of reactions) {
-            for await (const user of reactionAndUsers[1]) {
-                if (user[1].bot) continue
-
-                let reactions = reactionsByUser.get(user[0])
-                if (!reactions) reactions = []
-                reactions.push(reactionAndUsers[0])
-                reactionsByUser.set(user[0], reactions)
-            }
-        }
-
-        reactionsByUser.forEach((userReactions, snowflake) => {
-            // Anyone in the channel can react, but only those who were asked to respond should be tracked
-            if (!shouldRespond(announcement, snowflake)) return
-
-            // Users who appear once, are either unchanged or new respondants!
-            if (userReactions.length === 1) {
-                // Check if response is new or old
-                if (!announcement.respondantData.find(data => data.respondant === snowflake)) {
-                    // New response!
-                    const emoji = userReactions[0].emoji
-                    removeNonRespondant(announcement.announcementMessageID, snowflake, {respondant: snowflake, lastResponseEmoji: emoji.id ?? emoji.name ?? "Unknown Emoji", lastResponseTime: Date.now()})
-                }
-
-                return
-            }
-
-            // If a user has reacted twice, we assume they just tried to switch, and we keep the reaction not stored.
-            // If a user has reacted more than twice, we assume they tried to switch but missclicked, we choose a random of the ones not stored
-
-            const storedReaction = announcement.respondantData.find(d => d.respondant === snowflake)
-            if (!storedReaction) {
-                throw new Error("No respondant data found in database for " + snowflake)
-            }
-
-            // We iterate like this since we can't guarantee any order in the duplicates array
-            let finalResponse: RespondantData | undefined
-            let chosenReaction = false
-            for (const reaction of userReactions) {
-                const emoji = reaction.emoji
-                if (emoji.id === storedReaction.lastResponseEmoji || emoji.name === storedReaction.lastResponseEmoji || chosenReaction) {
-                    // Old reaction or reaction we will not keep, remove
-                    reaction.users.remove(snowflake)
-                } else {
-                    // If a user has reacted more than twice in addition to the old reaction, we just pick the first we enconuter
-                    // That's not the old reaction.
-                    chosenReaction = true
-                    finalResponse = {
-                        respondant: storedReaction.respondant,
-                        lastResponseEmoji: emoji.id ?? emoji.name ?? "Unknown Emoji",
-                        lastResponseTime: Date.now(),
-                    }
-                }
-            }
-
-            if (!finalResponse) {
-                throw new Error("No response was chosen for swap...")
-            }
-
-            // We have to check if the multiple responses was their first or replacing an existing response
-            if (announcement.nonRespondants.includes(finalResponse.respondant)) {
-                logger.logLine("Removed " + finalResponse.respondant + " from non respondants with response " + finalResponse.lastResponseEmoji)
-                removeNonRespondant(announcement.announcementMessageID, finalResponse.respondant, finalResponse)
-            } else {
-                logger.logLine(`Switched ${finalResponse.respondant} to new response ${finalResponse.lastResponseEmoji} (${userReactions.length} duplicates)`)
-                switchResponse(announcement.announcementMessageID, finalResponse)
-            }
-        })
-
-        // Then, check if any respondants are missing(new non-respondants)
-        const reactingUsers = Array.from(reactionsByUser.keys())
-        for await (const data of announcement.respondantData) {
-            if (!reactingUsers.includes(data.respondant) && !announcement.nonRespondants.includes(data.respondant)) {
-                logger.logLine(data.respondant + " removed their reaction for announcement during downtime")
-                await addNonRespondant(announcement.announcementMessageID, data.respondant)
-            }
+    for (const announcement of announcements) {
+        try {
+            await checkReactionsSinceRestart(client.guild, announcement)
+        } catch (error) {
+            // One broken announcement (e.g. the message is deleted) should not stop the bot from starting
+            logger.logWarning(`Could not check reactions for announcement ${announcement.title}(${announcement.id})`)
+            console.error(error)
         }
     }
 
@@ -365,6 +286,104 @@ export async function startDiscordClient() {
 
     discordClient = client
     return client
+}
+
+/**
+ * Updates the stored responses of an announcement with reactions added or removed while the bot was offline
+ */
+async function checkReactionsSinceRestart(guild: Guild, announcement: AnnouncementNaggingData & AnnouncementResponseData & AnnouncementContentData) {
+    await logger.logLine(`Checking active announcement ${announcement.title}(${announcement.id}) for changes in reactions`)
+    const announcementChannel = await guild.channels.fetch(announcement.announcementChannelID)
+    if (!announcementChannel || announcementChannel.type !== ChannelType.GuildText) {
+        throw new Error("Could not find announcement channel during start mapping of reactions")
+    }
+
+    const announcementMessage = await announcementChannel.messages.fetch(announcement.announcementMessageID)
+
+    // Other emojis are not valid answers
+    const legalEmojies: readonly string[] = legalEmojiSets.find(set => set.key === announcement.legalEmojies)?.names ?? []
+    const legalReactions = Array.from(announcementMessage.reactions.cache.values()).filter(reaction => legalEmojies.includes(reaction.emoji.name ?? ""))
+    const reactions = (await Promise.all(legalReactions.map(async reaction => [reaction, await reaction.users.fetch()] as const)))
+
+    // First, we map out all user reactions to see if they appear more than once
+    const reactionsByUser: Map<Snowflake, MessageReaction[]> = new Map()
+
+    for await (const reactionAndUsers of reactions) {
+        for await (const user of reactionAndUsers[1]) {
+            if (user[1].bot) continue
+
+            let reactions = reactionsByUser.get(user[0])
+            if (!reactions) reactions = []
+            reactions.push(reactionAndUsers[0])
+            reactionsByUser.set(user[0], reactions)
+        }
+    }
+
+    // One at a time, since every change rewrites the same database row
+    for (const [snowflake, userReactions] of reactionsByUser) {
+        // Anyone in the channel can react, but only those who were asked to respond should be tracked
+        if (!shouldRespond(announcement, snowflake)) continue
+
+        // Users who appear once, are either unchanged or new respondants!
+        if (userReactions.length === 1) {
+            // Check if response is new or old
+            if (!announcement.respondantData.find(data => data.respondant === snowflake)) {
+                // New response!
+                const emoji = userReactions[0].emoji
+                await removeNonRespondant(announcement.announcementMessageID, snowflake, {respondant: snowflake, lastResponseEmoji: emoji.id ?? emoji.name ?? "Unknown Emoji", lastResponseTime: Date.now()})
+            }
+
+            continue
+        }
+
+        // If a user has reacted twice, we assume they just tried to switch, and we keep the reaction not stored.
+        // If there is no stored reaction these are their first answers, and we keep the first we encounter.
+        // If a user has reacted more than twice, we assume they tried to switch but missclicked, we choose a random of the ones not stored
+
+        const storedReaction = announcement.respondantData.find(d => d.respondant === snowflake)
+
+        // We iterate like this since we can't guarantee any order in the duplicates array
+        let finalResponse: RespondantData | undefined
+        let chosenReaction = false
+        for (const reaction of userReactions) {
+            const emoji = reaction.emoji
+            if (chosenReaction || (storedReaction && (emoji.id === storedReaction.lastResponseEmoji || emoji.name === storedReaction.lastResponseEmoji))) {
+                // Old reaction or reaction we will not keep, remove
+                await reaction.users.remove(snowflake).catch(console.error)
+            } else {
+                // If a user has reacted more than twice in addition to the old reaction, we just pick the first we enconuter
+                // That's not the old reaction.
+                chosenReaction = true
+                finalResponse = {
+                    respondant: snowflake,
+                    lastResponseEmoji: emoji.id ?? emoji.name ?? "Unknown Emoji",
+                    lastResponseTime: Date.now(),
+                }
+            }
+        }
+
+        if (!finalResponse) {
+            throw new Error("No response was chosen for swap...")
+        }
+
+        // We have to check if the multiple responses was their first or replacing an existing response
+        if (announcement.nonRespondants.includes(finalResponse.respondant)) {
+            logger.logLine("Removed " + finalResponse.respondant + " from non respondants with response " + finalResponse.lastResponseEmoji)
+            await removeNonRespondant(announcement.announcementMessageID, finalResponse.respondant, finalResponse)
+        } else {
+            logger.logLine(`Switched ${finalResponse.respondant} to new response ${finalResponse.lastResponseEmoji} (${userReactions.length} duplicates)`)
+            await switchResponse(announcement.announcementMessageID, finalResponse)
+        }
+    }
+
+    // Then, check if any respondants are missing(new non-respondants)
+    const reactingUsers = Array.from(reactionsByUser.keys())
+    for await (const data of announcement.respondantData) {
+        if (!reactingUsers.includes(data.respondant) && !announcement.nonRespondants.includes(data.respondant)) {
+            logger.logLine(data.respondant + " removed their reaction for announcement during downtime")
+            await addNonRespondant(announcement.announcementMessageID, data.respondant)
+        }
+    }
 }
 
 /**
