@@ -54,6 +54,7 @@ export function createContentModal(announcementWebhookID?: string, existingTitle
         required: true,
         style: TextInputStyle.Paragraph,
         placeholder: "Putt inn noe innhold her", // TODO guide for formatering: https://support.discord.com/hc/en-us/articles/210298617-Markdown-Text-101-Chat-Formatting-Bold-Italic-Underline")
+        maxLength: 1024, // Max length of an embed field, where the content is previewed
         value: existingContent
     })
 
@@ -80,6 +81,13 @@ export async function handleAnnouncementTextSubmit(interaction: ModalSubmitInter
     const text = interaction.fields.getTextInputValue(customID("modal", "content"))
     const deadline = interaction.fields.getTextInputValue(customID("modal", "deadline"))
     const channel = interaction.channel as GuildChannel
+    if (!/\d/.test(deadline)) {
+        await interaction.reply({
+            content: "Svarfristen må inneholde et tall, f.eks 2 (dager) eller 12t (timer)",
+            flags: MessageFlagsBitField.Flags.Ephemeral
+        })
+        return
+    }
     const rolesInChannel: Map<Role, number> = new Map()
 
     let announcementWebhookID = interaction.customId.split("-")[3]
@@ -368,7 +376,7 @@ export async function handleAnnouncementEditRequest(interaction: AnySelectMenuIn
         flags: [MessageFlagsBitField.Flags.Ephemeral]
     })
 
-    interaction.webhook.deleteMessage(interaction.message)
+    await interaction.webhook.deleteMessage(interaction.message).catch(console.error)
 }
 
 function createAnnouncementEditMessage(contentData: AnnouncementContentData) {
@@ -477,7 +485,7 @@ export async function handleAnnouncementEditButton(interaction: ButtonInteractio
         }
         case "edit": {
             await interaction.showModal(createEditContentModal(announcement.id, announcement.title, announcement.content))
-            interaction.webhook.deleteMessage(interaction.message)
+            await interaction.webhook.deleteMessage(interaction.message).catch(console.error)
             break
         }
         case "confirm": {
@@ -506,22 +514,24 @@ export async function handleAnnouncementEditButton(interaction: ButtonInteractio
                 flags: [MessageFlagsBitField.Flags.Ephemeral],
             })
 
-            interaction.webhook.deleteMessage(interaction.message)
+            await interaction.webhook.deleteMessage(interaction.message).catch(console.error)
             break
         }
         case "stop": {
             // nuke(stop and delete all) | deactivate (stop)
             const severity = path[4]
 
-            const reason = interaction.user.displayName + (severity === "nuke" ? " slettet den" : " deaktiverte den")
-            await stopAnnouncement(announcement.id, severity === "nuke", reason, new ConsoleLogger("[AnnouncementEdit]"))
+            // Discord needs a response within 3 seconds, stopping might take longer
+            await interaction.deferReply({flags: [MessageFlagsBitField.Flags.Ephemeral]})
 
-            await interaction.reply({
-                content: "Kunngjøring deaktivert" + (severity === "nuke" ? " og orginal melding slettet!" : ""),
-                flags: [MessageFlagsBitField.Flags.Ephemeral],
+            const reason = interaction.user.displayName + (severity === "nuke" ? " slettet den" : " deaktiverte den")
+            const messageDeleted = await stopAnnouncement(announcement.id, severity === "nuke", reason, new ConsoleLogger("[AnnouncementEdit]"))
+
+            await interaction.editReply({
+                content: "Kunngjøring deaktivert" + (severity === "nuke" ? (messageDeleted ? " og orginal melding slettet!" : ", men den orginale meldingen kunne ikke slettes. Den må slettes manuelt") : "")
             })
 
-            await interaction.webhook.deleteMessage(interaction.message)
+            await interaction.webhook.deleteMessage(interaction.message).catch(console.error)
             break
         }
     }
@@ -543,6 +553,7 @@ function createEditContentModal(announcementID: number, existingTitle: string, e
         customId: "announcementEdit-modal-content",
         required: true,
         style: TextInputStyle.Paragraph,
+        maxLength: 1024, // Max length of an embed field, where the content is previewed
         value: existingContent
     })
 

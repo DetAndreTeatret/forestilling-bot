@@ -5,7 +5,7 @@ import {
     Collection,
     Events,
     GatewayIntentBits,
-    Guild, MessageFlagsBitField, MessageReaction,
+    Guild, Interaction, MessageFlagsBitField, MessageReaction,
     RepliableInteraction, Snowflake,
     TextChannel
 } from "discord.js"
@@ -142,6 +142,15 @@ export async function startDiscordClient() {
     })
 
     client.on(Events.InteractionCreate, async function (interaction) {
+        try {
+            await handleInteraction(interaction)
+        } catch (error) {
+            console.error(error)
+            await replyWithError(interaction)
+        }
+    })
+
+    async function handleInteraction(interaction: Interaction) {
         if (STARTING) {
             if (interaction.isRepliable()) {
                 await (interaction as RepliableInteraction)
@@ -219,37 +228,25 @@ export async function startDiscordClient() {
             return
         }
 
-        try {
-            // Deny commands usage if member is not an admin or bot admin
-            if (interaction.member != null) {
-                const member = await interaction.guild?.members.fetch(interaction.member.user.id)
-                if (member) {
-                    // @ts-ignore
-                    const permissionLevel: PermissionLevel = ("permissionLevel" in command) ? command.permissionLevel : PermissionLevel.ADMINISTRATOR
-                    if (!(await checkPermission(member, permissionLevel))) {
-                        await interaction.reply({
-                            content: "You do not have permission to use this command >:(\nRequired level: " + permissionLevel,
-                            ephemeral: true
-                        })
-                        return
-                    }
+        // Deny commands usage if member is not an admin or bot admin
+        if (interaction.member != null) {
+            const member = await interaction.guild?.members.fetch(interaction.member.user.id)
+            if (member) {
+                // @ts-ignore
+                const permissionLevel: PermissionLevel = ("permissionLevel" in command) ? command.permissionLevel : PermissionLevel.ADMINISTRATOR
+                if (!(await checkPermission(member, permissionLevel))) {
+                    await interaction.reply({
+                        content: "You do not have permission to use this command >:(\nRequired level: " + permissionLevel,
+                        ephemeral: true
+                    })
+                    return
                 }
             }
-
-            // @ts-expect-error the execute function does not exist
-            await command.execute(interaction)
-        } catch (error) {
-            console.error(error)
-            if (interaction.replied || interaction.deferred) {
-                await interaction.followUp({
-                    content: "There was an error while executing this command!",
-                    ephemeral: true
-                })
-            } else {
-                await interaction.reply({content: "There was an error while executing this command!", ephemeral: true})
-            }
         }
-    })
+
+        // @ts-expect-error the execute function does not exist
+        await command.execute(interaction)
+    }
 
     client.on(Events.MessageCreate, async (message) => {
         if (!message.guild && message.author.id !== message.client.user.id) {
@@ -365,6 +362,24 @@ export async function startDiscordClient() {
 
     discordClient = client
     return client
+}
+
+/**
+ * Tell the user that something went wrong, wops.
+ */
+async function replyWithError(interaction: Interaction) {
+    if (!interaction.isRepliable()) return
+    const message = {
+        content: "Oops! Noe gikk galt, prøv igjen eller gi opp?",
+        flags: MessageFlagsBitField.Flags.Ephemeral
+    } as const
+
+    try {
+        if (interaction.replied || interaction.deferred) await interaction.followUp(message)
+        else await interaction.reply(message)
+    } catch (error) {
+        console.error(error)
+    }
 }
 
 /**

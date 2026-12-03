@@ -4,6 +4,8 @@ import {
     ButtonInteraction,
     ButtonStyle,
     ChatInputCommandInteraction,
+    DiscordjsError,
+    DiscordjsErrorCodes,
     InteractionResponse,
     ModalBuilder,
     SlashCommandBuilder,
@@ -125,11 +127,18 @@ export async function handleFoodOrderButtons(interaction: ButtonInteraction) {
             await postDebug(await listFood())
             return
         } else if (idTokens[2] === "custom") {
-            await interaction.showModal(createCustomTimeModal())
+            // Unique id, so a modal that is closed and opened again is only handled once
+            const modalId = "food-modal-" + interaction.id
+            await interaction.showModal(createCustomTimeModal(modalId))
             const response = await interaction.awaitModalSubmit({
                 time: 60000,
-                filter: i => i.user.id === interaction.user.id
+                filter: i => i.customId === modalId && i.user.id === interaction.user.id
+            }).catch(error => {
+                // The user closed the modal or took too long
+                if (error instanceof DiscordjsError && error.code === DiscordjsErrorCodes.InteractionCollectorError && error.message.endsWith("reason: time")) return undefined
+                throw error
             })
+            if (!response) return
             const interactionResponse = await response.reply(createConfirmationMessage(textChannel, response.fields.getTextInputValue("food-enter-custom-time")))
             startTimeout(interactionResponse, 13)
             return
@@ -152,12 +161,12 @@ function startTimeout(response: InteractionResponse, length: number) {
         new ButtonBuilder().setCustomId("dummy2").setStyle(ButtonStyle.Secondary).setLabel("Bruk /bestillmat for å").setDisabled(true),
         new ButtonBuilder().setCustomId("dummy3").setStyle(ButtonStyle.Secondary).setLabel("starte på nytt").setDisabled(true))
 
-    setTimeout(() => response.edit({components: [usedBuilder]}), 1000 * length)
+    setTimeout(() => response.edit({components: [usedBuilder]}).catch(console.error), 1000 * length)
 }
 
-function createCustomTimeModal() {
+function createCustomTimeModal(modalId: string) {
     const modalBuilder = new ModalBuilder()
-    modalBuilder.setCustomId("food-custom-time-modal")
+    modalBuilder.setCustomId(modalId)
     modalBuilder.setTitle("Velg hentetidspunkt")
 
     const enterText = new TextInputBuilder()

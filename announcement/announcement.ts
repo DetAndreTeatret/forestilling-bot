@@ -166,7 +166,7 @@ export async function activateAnnouncement(announcement: Announcement, channel: 
         }
     }
 
-    announcementMessage.pin()
+    announcementMessage.pin().catch(console.error)
 
     const id = Math.floor(Math.random() * 1000)
     // It's time, activate all announcement forces
@@ -211,6 +211,7 @@ export async function activateAnnouncement(announcement: Announcement, channel: 
  * the bot will not prevent any users from deleting it.
  * @param reason why is the announcement stopped? The reason is preceded with "fordi"
  * @param logger
+ * @return true if the original message was deleted
  */
 export async function stopAnnouncement(announcementID: number, deleteMessage: boolean, reason: string, logger: Logger) {
     // If not, time to deactivate!
@@ -240,12 +241,21 @@ export async function stopAnnouncement(announcementID: number, deleteMessage: bo
     await logger.logLine("At the time of completion the announcement had the following reactions:")
     await logger.logLine(reactionsMappedText)
 
+    let messageDeleted = false
     if (deleteMessage) {
         logger.logLine("Deleting original message of announcement")
         const channel = discordClient.guild.channels.resolve(announcement.announcementChannelID)
         if (!channel || !channel.isTextBased()) {
             logger.logWarning(`Could not find channel of original announcement message! ${channel && !channel?.isTextBased() ? "Is non-text type " + channel.type + ". " : ""} Ignoring delete request`)
-        } else channel.messages.delete(announcement.announcementMessageID)
+        } else {
+            try {
+                await channel.messages.delete(announcement.announcementMessageID)
+                messageDeleted = true
+            } catch (error) {
+                // The announcement should still be stopped
+                console.error(error)
+            }
+        }
 
     }
 
@@ -280,6 +290,8 @@ export async function stopAnnouncement(announcementID: number, deleteMessage: bo
     // To be safe we flush the job queue for related jobs
     deleteNagJobs(announcement.id)
     await deactivateDatabaseAnnouncement(announcement.id, announcement.announcementMessageID)
+
+    return messageDeleted
 }
 
 export function parseAnnouncementDeadline(deadline: string) {

@@ -14,6 +14,7 @@ import {DiscordMessageReplyLogger} from "../util/logging.js"
 import {discordClient, postDebug} from "./client.js"
 
 let messageCache: string | undefined = undefined
+let sendingMessage = false
 
 export async function receiveFoodOrderResponse(body: string, orderer: Snowflake) {
     const user = await discordClient.users.fetch(orderer)
@@ -50,26 +51,40 @@ export async function handleFoodMessageButtons(interaction: ButtonInteraction) {
 
     if (idTokens[1] === "confirm") {
         if (messageCache !== undefined) {
+            // Cleared before sending, so the same message can't be sent twice
+            const message = messageCache
+            messageCache = undefined
+            sendingMessage = true
             const logger = new DiscordMessageReplyLogger(interaction)
-            await logger.logLine("Sender svar til resturanten...")
 
             // Edge case:
             // If this message is sent before the restaurant replies we don't have any references yet to retain the original mail thread (TODO)
             // Therefore we manually inject a fitting subject here to signal that this mail belongs to the original mail.
             const subject = foodOrder.mailConvoSubject === NO_CONVERSATION_YET ? "Ekstra angående matbestilling fra Det Andre Teatret " + renderDateYYYYMMDD(new Date()) : foodOrder.mailConvoSubject
 
-            replyFoodMail(messageCache, foodOrder.mailConvoIDs, subject, async (err) => {
-                if (err) {
-                    await logger.logWarning("Det skjedde en feil når meldingen skulle bli sendt...\nMeldingen kommer ikke fram til resturanten, prøv igjen senere eller ring resturanten direkte")
-                    await disableButtons(interaction, "<<Error>>")
-                    throw new Error("Encountered error while trying to send reply to restaurant")
-                } else {
-                    await logger.logLine("Meldingen din ble sendt! Hvis resturanten svarer igjen får du melding i denne kanalen.")
-                    await postDebug("Matbestiller sendte svar til resturanten:\n\n" + messageCache)
-                    messageCache = undefined
-                    await disableButtons(interaction, "Melding sendt")
-                }
-            })
+            try {
+                await logger.logLine("Sender svar til resturanten...")
+                await replyFoodMail(message, foodOrder.mailConvoIDs, subject)
+            } catch (error) {
+                console.error(error)
+                // Let the user try again, unless they have written a new message in the meantime
+                messageCache ??= message
+                await logger.logWarning("Det skjedde en feil når meldingen skulle bli sendt...\nMeldingen kommer ikke fram til resturanten, prøv igjen senere eller ring resturanten direkte")
+                return
+            } finally {
+                sendingMessage = false
+            }
+
+            // The mail is sent, so errors from here on should not tell the user to try again
+            try {
+                await logger.logLine("Meldingen din ble sendt! Hvis resturanten svarer igjen får du melding i denne kanalen.")
+                await disableButtons(interaction, "Melding sendt")
+                await postDebug("Matbestiller sendte svar til resturanten:\n\n" + message)
+            } catch (error) {
+                console.error(error)
+            }
+        } else if (sendingMessage) {
+            await interaction.reply("Meldingen blir allerede sendt, vent litt :hourglass:")
         } else {
             await interaction.reply("Du har ikke skrevet en melding å sende enda :thinking:, prøvde du kanskje å bekrefte en gammel melding?")
             return

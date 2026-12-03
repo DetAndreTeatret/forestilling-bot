@@ -151,9 +151,8 @@ export async function sendFoodMail(body: string) {
  * @param orderText The text to send as mail body
  * @param referenceIDs The reference headers of this mail thread
  * @param subject the subject of this mail thread(important for threading)
- * @param callback returns errors if any arise
  */
-export async function replyFoodMail(orderText: string, referenceIDs: string[], subject: string, callback: (err: Error | null) => void) {
+export async function replyFoodMail(orderText: string, referenceIDs: string[], subject: string) {
     const mail = new MailComposer({
         from: needEnvVariable(EnvironmentVariable.EMAIL_ADDRESS_FROM),
         to: needEnvVariable(EnvironmentVariable.EMAIL_ADDRESS_TO_FOODORDER),
@@ -173,8 +172,6 @@ export async function replyFoodMail(orderText: string, referenceIDs: string[], s
             raw: builtMail.toString("base64")
         },
     })
-
-    callback(null)
 }
 
 /**
