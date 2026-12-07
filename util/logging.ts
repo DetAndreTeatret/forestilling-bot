@@ -1,4 +1,6 @@
 import {ButtonInteraction, ChatInputCommandInteraction, InteractionResponse} from "discord.js"
+import {shortenText} from "./util.js"
+import {MAX_DISCORD_MESSAGE_LENGTH} from "../discord/client.js"
 
 export interface Logger {
     /**
@@ -82,7 +84,7 @@ export class DiscordMessageReplyLogger implements Logger {
     }
 
     async renderToListener() {
-        const string = this.render()
+        const string = shortenText(this.render(), MAX_DISCORD_MESSAGE_LENGTH)
 
         await this.message.then(m => m.edit(string))
     }

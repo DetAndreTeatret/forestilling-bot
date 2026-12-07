@@ -13,6 +13,7 @@ import path from "node:path"
 import fs from "node:fs"
 import {EnvironmentVariable, needEnvVariable} from "../util/config.js"
 import {STARTING} from "../util/state.js"
+import {shortenText} from "../util/util.js"
 import {handleFoodConversation, handleFoodMessageButtons} from "./food.js"
 import {handleFoodOrderButtons} from "./commands/orderfood.js"
 import {checkPermission, PermissionLevel} from "./permission.js"
@@ -255,10 +256,15 @@ export async function startDiscordClient() {
     client.on(Events.MessageCreate, async (message) => {
         if (!message.guild && message.author.id !== message.client.user.id) {
             // Direct message
-            const foodOrder = await fetchFoodOrderByUser(message.author.id)
-            if (foodOrder && message.author.id === foodOrder.ordererSnowflake) {
-                // Looks like we are in a conversation with this user
-                await handleFoodConversation(message, foodOrder)
+            try {
+                const foodOrder = await fetchFoodOrderByUser(message.author.id)
+                if (foodOrder && message.author.id === foodOrder.ordererSnowflake) {
+                    // Looks like we are in a conversation with this user
+                    await handleFoodConversation(message, foodOrder)
+                }
+            } catch (error) {
+                console.error(error)
+                await message.reply("Oops! Noe gikk galt, prøv igjen eller gi opp?").catch(console.error)
             }
         }
     })
@@ -413,7 +419,7 @@ export async function postUrgentDebug(message: string) {
         const guild = await discordClient.guilds.fetch(needEnvVariable(EnvironmentVariable.GUILD_ID))
         const channel = await guild.channels.fetch(needEnvVariable(EnvironmentVariable.DEBUG_CHANNEL_SNOWFLAKE)) as TextChannel
 
-        if (channel) await channel.send(message)
+        if (channel) await channel.send(shortenText(message, MAX_DISCORD_MESSAGE_LENGTH))
         else await new ConsoleLogger("URGENT").logWarning(message)
     }
 }
@@ -424,7 +430,7 @@ export async function postDebug(message: string) {
         const guild = await discordClient.guilds.fetch(needEnvVariable(EnvironmentVariable.GUILD_ID))
         const channel = await guild.channels.fetch(needEnvVariable(EnvironmentVariable.DEBUG_CHANNEL_SNOWFLAKE)) as TextChannel
 
-        if (channel) return await channel.send(message)
+        if (channel) return await channel.send(shortenText(message, MAX_DISCORD_MESSAGE_LENGTH))
         else throw new Error("Where did the debug channel go?")
     }
 

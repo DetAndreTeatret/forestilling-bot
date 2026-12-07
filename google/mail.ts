@@ -61,34 +61,51 @@ export async function setupMailServices() {
 
     const sub = pubsubClient.subscription("gmail-sub")
 
-    sub.on("message", async function(message) {
+    sub.on("message", function(message) {
         message.ack()
 
-        await logger.logLine("Gmail notification! Checking for cool and relevant emails")
+        checkFoodMails().catch(console.error)
+    })
 
-        // fetching since history id in notification is kinda broken?? gmail api decides randomly when to include the message history
-        // when using users#history#list
-        // We do a wide search for unread messages from interesting mail addresses instead
-        const mails = await gmailClient.users.messages.list({
-            userId: "me",
-            q: "from:" + needEnvVariable(EnvironmentVariable.EMAIL_ADDRESS_TO_FOODORDER) + ";label:unread"
-        })
+    sub.on("error", function(error: Error) {
+        logger.logWarning("Gmail Pub/Sub error!! "  + error)
+        console.dir(error, {depth: 10})
+        postUrgentDebug("Gmail Pub/Sub error!! "  + error)
+    })
 
-        const messageInfos: gmail_v1.Schema$Message[] = []
-        if (mails.data.messages) {
-            for (let i = 0; i < mails.data.messages.length; i++) {
-                mails.data.messages.forEach(message => {messageInfos.push(message)})
-            }
+}
+
+/**
+ * Handles all unread mails from the restaurant
+ */
+async function checkFoodMails() {
+    await logger.logLine("Gmail notification! Checking for cool and relevant emails")
+
+    // fetching since history id in notification is kinda broken?? gmail api decides randomly when to include the message history
+    // when using users#history#list
+    // We do a wide search for unread messages from interesting mail addresses instead
+    const mails = await gmailClient.users.messages.list({
+        userId: "me",
+        q: "from:" + needEnvVariable(EnvironmentVariable.EMAIL_ADDRESS_TO_FOODORDER) + ";label:unread"
+    })
+
+    const messageInfos: gmail_v1.Schema$Message[] = []
+    if (mails.data.messages) {
+        for (let i = 0; i < mails.data.messages.length; i++) {
+            mails.data.messages.forEach(message => {messageInfos.push(message)})
         }
-        if (messageInfos.length === 0) {
-            logger.logLine("No interesting mails... ")
-            return
-        }
+    }
+    if (messageInfos.length === 0) {
+        logger.logLine("No interesting mails... ")
+        return
+    }
 
-        logger.logLine("Found cool and relevant mail, proceeding with fetching etc..")
+    logger.logLine("Found cool and relevant mail, proceeding with fetching etc..")
 
-        // Fetch and parse the actual messages
-        for (const messageInfo of messageInfos) {
+    // Fetch and parse the actual messages
+    for (const messageInfo of messageInfos) {
+        // One failing mail should not stop the others. It stays unread, so we try again at the next notification
+        try {
             const message = await gmailClient.users.messages.get({
                 userId: "me",
                 id: messageInfo.id ?? undefined,
@@ -102,10 +119,11 @@ export async function setupMailServices() {
             const parsed = await simpleParser(Buffer.from(message.data.raw, "base64url").toString("utf-8"))
 
             if (!parsed.text || !parsed.subject || !parsed.messageId) {
-                throw new Error("Error parsing mail " + parsed)
+                // Trying again would not help
+                await postUrgentDebug("Fikk en mail fra resturanten som ikke kunne leses, sjekk innboksen!")
+            } else {
+                await receiveFoodMail(parsed.text, parsed.messageId, parsed.subject)
             }
-
-            await receiveFoodMail(parsed.text, parsed.messageId, parsed.subject)
 
             // Remove the unread label so the same mail won't be returned next fetch
             await gmailClient.users.messages.modify({
@@ -115,15 +133,11 @@ export async function setupMailServices() {
                     removeLabelIds: ["UNREAD"]
                 }
             })
+        } catch (error) {
+            logger.logWarning("Could not handle mail " + messageInfo.id)
+            console.error(error)
         }
-    })
-
-    sub.on("error", function(error: Error) {
-        logger.logWarning("Gmail Pub/Sub error!! "  + error)
-        console.dir(error, {depth: 10})
-        postUrgentDebug("Gmail Pub/Sub error!! "  + error)
-    })
-
+    }
 }
 
 export async function sendFoodMail(body: string) {

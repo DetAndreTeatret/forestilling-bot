@@ -84,7 +84,9 @@ export async function updateFoodConversation(orderer: Snowflake, mailConvoID: st
         await updateEntry("FoodOrdered", "OrderedByDiscordUserSnowflake=\"" + orderer + "\"", ["ReferenceTable", "MailConvoSubject"], [tableID, mailConvoSubject])
     } else {
         const tableID = result["ReferenceTable"]
-        await addEntry(tableID, mailConvoID)
+        // The same mail can be handled again if something failed the first time
+        const references = (await selectAllEntires(tableID)).map(r => r["Reference"])
+        if (!references.includes(mailConvoID)) await addEntry(tableID, mailConvoID)
     }
 }
 

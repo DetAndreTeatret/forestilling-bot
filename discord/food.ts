@@ -7,11 +7,12 @@ import {
     Message,
     Snowflake
 } from "discord.js"
-import {getDayNameNO, renderDateYYYYMMDD} from "../util/date.js"
+import {renderDateYYYYMMDD} from "../util/date.js"
 import {replyFoodMail} from "../google/mail.js"
 import {fetchFoodOrderByUser, FoodOrder, NO_CONVERSATION_YET} from "../database/food.js"
 import {DiscordMessageReplyLogger} from "../util/logging.js"
-import {discordClient, postDebug} from "./client.js"
+import {discordClient, postDebug, postUrgentDebug} from "./client.js"
+import {shortenText} from "../util/util.js"
 
 let messageCache: string | undefined = undefined
 let sendingMessage = false
@@ -19,16 +20,24 @@ let sendingMessage = false
 export async function receiveFoodOrderResponse(body: string, orderer: Snowflake) {
     const user = await discordClient.users.fetch(orderer)
 
-    const today = getDayNameNO(new Date())
     const embedBuilder = new EmbedBuilder()
     embedBuilder.setTitle("Du har mottatt svar på matbestilling!! :sunglasses:")
-    embedBuilder.setDescription("Ønsker deg en god " + today + " videre.")
+    // In the description since it has room for 4096 characters, a field only has room for 1024
+    embedBuilder.setDescription("**Her er meldingen**\n" + shortenText(body, 4000))
     embedBuilder.setColor("Random")
-    embedBuilder.addFields({name: "Her er meldingen", value: body})
     embedBuilder.setFooter({text: "Hvis du vil svare på meldingen, skriv svaret i denne chatten og send. Du vil bli spurt om bekreftelse før meldingen blir sendt"})
 
-    await postDebug("Mail mottatt fra resturant!\n\n\"" + body + "\"")
-    await user.send({embeds: [embedBuilder]})
+    try {
+        await user.send({embeds: [embedBuilder]})
+    } catch (error) {
+        // The orderer might have blocked direct messages, so someone else has to pass the message on
+        console.error(error)
+        await postUrgentDebug("Klarte ikke å sende svar fra resturanten til <@" + orderer + ">!\n\n\"" + body + "\"")
+        return
+    }
+
+    // The orderer has the message, so this should not make us handle the mail again
+    await postDebug("Mail mottatt fra resturant!\n\n\"" + body + "\"").catch(console.error)
 }
 
 export async function handleFoodConversation(message: Message, foodOrder: FoodOrder) {
@@ -118,10 +127,8 @@ async function confirmMessage(message: Message) {
     const embedBuilder = new EmbedBuilder()
     embedBuilder.setTitle("Bekreft sending av melding")
     embedBuilder.setColor("Orange")
-    embedBuilder.setFields({
-        name: "Ønsker du å sende følgende melding til resturanten?",
-        value: "\"" + messageCache + "\""
-    })
+    // In the description since it has room for 4096 characters, a field only has room for 1024
+    embedBuilder.setDescription("**Ønsker du å sende følgende melding til resturanten?**\n\"" + message.content + "\"")
 
     const buttons = new ActionRowBuilder<ButtonBuilder>()
     const confirmButton = new ButtonBuilder().setLabel("Bekreft").setStyle(ButtonStyle.Success).setCustomId("foodOrder-confirm")

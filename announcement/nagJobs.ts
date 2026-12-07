@@ -208,7 +208,7 @@ function getNaggingMessageContent(step: number, medium: "Discord" | "Mail", nagg
             "Du kommer til å fortsette å få påminnelser helt til du har svart eller til " + naggerName + " avslutter masingen manuelt..."
     } else {
         answer = "Heisann på deisann!\n\nKunngjøringen til " + naggerName + " med tittel " + announcementTitle + " hadde svarfrist " + deadline + ", og savner fortsatt svar fra deg!\n" +
-            "\"Du kommer til å fortsette å få påminnelser helt til du har svart eller til " + naggerName + " avslutter masingen manuelt...\""
+            "Du kommer til å fortsette å få påminnelser helt til du har svart eller til " + naggerName + " avslutter masingen manuelt..."
     }
 
     if (medium === "Mail") {
