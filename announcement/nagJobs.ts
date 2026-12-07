@@ -177,7 +177,7 @@ async function nag(data: NagJobData) {
             naggingLogger.logLine(">>> Cant send mail for context " + data + "\nTrying to send Discord message instead")
             data.discord = true
         } else {
-            const recipient =  (await scrapeUsers([data.userToNag.schedgeUpId]))[0]
+            const recipient =  (await scrapeUsers([data.userToNag._schedgeUpId]))[0]
             if (!recipient) throw new Error("Uh oh, cant find SchedgeUp user?!")
             if (recipient.emailAddress) {
                 await sendNagMail(recipient.emailAddress, messageLink, naggerName, getNaggingMessageContent(data.step, "Mail", naggerName, data.announcementTitle, data.announcementDeadline, messageLink))
