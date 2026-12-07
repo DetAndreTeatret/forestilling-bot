@@ -1,6 +1,6 @@
 {
   "name": "eslint-config-dat",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "ESlint standard config for DAT",
   "main": "dist/config.js",
   "types": "dist/config.d.ts",
