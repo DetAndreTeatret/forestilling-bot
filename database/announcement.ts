@@ -220,6 +220,8 @@ export async function switchResponse(announcementMessageID: Snowflake, responseD
  */
 export async function deactivateDatabaseAnnouncement(announcementID: number, messageID: Snowflake) {
     await updateEntry("Announcements", "AnnouncementID=\"" + announcementID + "\"", ["IsActive"], [false])
-    activeAnnouncementsCache?.filter(e => e !== messageID)
+    // If a cache is not loaded yet, it will be loaded from the database (with this change) on first use
+    activeAnnouncementsCache = activeAnnouncementsCache?.filter(e => e !== messageID)
+    if (inactiveAnnouncementsCache && !inactiveAnnouncementsCache.includes(messageID)) inactiveAnnouncementsCache.push(messageID)
 }
 
