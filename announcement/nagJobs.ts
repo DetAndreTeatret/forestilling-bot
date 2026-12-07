@@ -1,5 +1,5 @@
 import {ConsoleLogger} from "../util/logging.js"
-import {discordClient} from "../discord/client.js"
+import {discordClient, postUrgentDebug} from "../discord/client.js"
 import {fetchUser} from "../database/user.js"
 import {sendNagMail} from "../google/mail.js"
 import {Snowflake} from "discord.js"
@@ -241,5 +241,9 @@ export function addNagJob(name: "initiateNagging" | "nag", data: NagJobDataTypes
         delay = Number(deadlineClone) - Number(new Date())
     }
 
-    addJob(name, data, delay)
+    // A failing queue should not take the whole bot down, but a lost job means someone is not nagged
+    addJob(name, data, delay).catch(async error => {
+        await naggingLogger.logWarning("Could not add " + name + " job for announcement " + data.announcement + ": " + error)
+        await postUrgentDebug("Klarte ikke å legge til " + name + "-jobb for kunngjøring " + data.announcement + ": " + error).catch(console.error)
+    })
 }

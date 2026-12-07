@@ -14,6 +14,8 @@ let worker: Worker<unknown, void, string> | undefined
 const handlers = new Map<string, JobHandler<unknown>>()
 const messageQueueLogger = new ConsoleLogger("[BullMQ]")
 
+queue.on("error", error => messageQueueLogger.logWarning("Queue error: " + error))
+
 /**
  * Register a handler for jobs with the given name. Must be called before {@link setupMessageQueue}.
  */
@@ -23,10 +25,10 @@ export function registerJobHandler<Data>(name: string, handler: JobHandler<Data>
 }
 
 export function setupMessageQueue() {
-    queue.getJobs().then(jobs => jobs.forEach(async job => {
+    queue.getJobs().then(jobs => Promise.all(jobs.map(async job => {
         if (await job.isCompleted()) return
         messageQueueLogger.logLine(">>> " + await jobToString(job) + " <<<")
-    }))
+    }))).catch(error => messageQueueLogger.logWarning("Could not list jobs at startup: " + error))
     worker = new Worker("mainQueue", async (job) => {
         const handler = handlers.get(job.name)
         if (!handler) throw new Error("No handler registered for job " + job.name)
@@ -37,6 +39,7 @@ export function setupMessageQueue() {
         removeOnFail: {count: 1000},
         removeOnComplete: {count: 500}
     })
+    worker.on("error", error => messageQueueLogger.logWarning("Worker error: " + error))
     messageQueueLogger.logLine("Done setting up message queue stuff")
     // queue.drain(true)
 }
