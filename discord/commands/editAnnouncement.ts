@@ -24,7 +24,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
             label: "Fjern ALLE jobber(farlig)",
             style: ButtonStyle.Danger,
         })
-        const jobsString = jobs.map(async j => `${j.name}/${j.id}/${await j.getState()}/${inspect(j.data)}`)
+        const jobsString = await Promise.all(jobs.map(async j => `${j.name}/${j.id}/${await j.getState()}/${inspect(j.data)}`))
 
         await interaction.reply({
             content: "Det er for øyeblikket ingen aktive annonseringer å administrere :)\nVentende jobber: \n>>> " + (jobsString.length > 0 ? jobsString.join("\n>>> ") : "Ingen for øyeblikket"),

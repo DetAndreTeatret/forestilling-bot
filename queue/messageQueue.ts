@@ -77,7 +77,7 @@ export async function jobToString(job: Job<unknown>) {
     const jobStateBlob = `State: ${state},${state === "failed" ? " Failed reason: " + job.failedReason : ""}, Data: ${JSON.stringify(job.data)}\n         >>>`
     const handler = handlers.get(job.name)
     if (handler?.describe) return jobStateBlob + handler.describe(job.data, job)
-    return jobStateBlob + "Mysterious job! " + job
+    return jobStateBlob + "Mysterious job! " + job.name + "/" + job.id
 }
 
 export function quickPrettyMs(ms: number) {

@@ -174,7 +174,7 @@ async function nag(data: NagJobData) {
     // If we can't send a mail for some reason we send a discord message, as long as this nag does not already send a Discord message
     if (data.mail) {
         if (!data.userToNag) {
-            naggingLogger.logLine(">>> Cant send mail for context " + data + "\nTrying to send Discord message instead")
+            naggingLogger.logLine(">>> Cant send mail for context " + JSON.stringify(data) + "\nTrying to send Discord message instead")
             data.discord = true
         } else {
             const recipient =  (await scrapeUsers([data.userToNag._schedgeUpId]))[0]
