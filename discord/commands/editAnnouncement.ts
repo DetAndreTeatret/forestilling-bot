@@ -15,7 +15,7 @@ export const data = new SlashCommandBuilder()
     .setDescription("Endre eller slett aktive kunngjøringer")
 
 export async function execute(interaction: ChatInputCommandInteraction) {
-    const jobs = await getAllJobs("completed")
+    const jobs = await getAllJobs("active", "delayed", "failed", "prioritized", "waiting", "waiting-children")
     const contentDatas = await needAllAnnouncementContents()
 
     if (contentDatas.length === 0) {

@@ -1,5 +1,5 @@
 import {
-    ActionRowBuilder, AnySelectMenuInteraction, ButtonBuilder, ButtonInteraction, ButtonStyle, ChannelType,
+    ActionRowBuilder, AnySelectMenuInteraction, AttachmentBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, ChannelType,
     EmbedBuilder, GuildChannel, LabelBuilder, MessageFlagsBitField,
     MessageReaction,
     ModalBuilder, ModalSubmitInteraction, Role, RoleSelectMenuBuilder, RoleTagData,
@@ -8,7 +8,7 @@ import {
     TextInputStyle, UserSelectMenuBuilder
 } from "discord.js"
 import {renderDateMMDDhh} from "../util/date.js"
-import {needNotNullOrUndefined} from "../util/util.js"
+import {MAX_DISCORD_MESSAGE_LENGTH, needNotNullOrUndefined} from "../util/util.js"
 import {discordClient, DiscordEmojiEvent} from "../discord/client.js"
 import {
     activateAnnouncement,
@@ -421,24 +421,30 @@ export async function handleAnnouncementEditButton(interaction: ButtonInteractio
 
     switch (path[2]) {
         case "jobsdebug": {
-            const jobs = await getAllJobs("completed")
+            const delayedJobs = await getAllJobs("delayed")
+            const failedJobs = await getAllJobs("failed")
 
-            const jobsStringified = (await Promise.all(jobs.map(j => jobToString(j)))).join("\n")
+            const jobsStringified = (await Promise.all([...delayedJobs, ...failedJobs].map(j => jobToString(j)))).join("\n")
 
-            await interaction.reply({
-                content: jobsStringified,
-                flags: [MessageFlagsBitField.Flags.Ephemeral],
-            })
+            if (jobsStringified.length === 0) {
+                await interaction.reply({content: "Ingen feilede eller ventende jobber", flags: [MessageFlagsBitField.Flags.Ephemeral]})
+            } else if (jobsStringified.length <= MAX_DISCORD_MESSAGE_LENGTH) {
+                await interaction.reply({content: jobsStringified, flags: [MessageFlagsBitField.Flags.Ephemeral]})
+            } else {
+                await interaction.reply({
+                    content: `For mange jobber til å vise her, se vedlagt fil.\nVentende: ${delayedJobs.length}\nFeilede: ${failedJobs.length}`,
+                    files: [new AttachmentBuilder(Buffer.from(jobsStringified, "utf-8"), {name: "jobber.txt"})],
+                    flags: [MessageFlagsBitField.Flags.Ephemeral],
+                })
+            }
 
             return
         }
         case "flushFailed": {
             const reply = await interaction.deferReply({flags: [MessageFlagsBitField.Flags.Ephemeral]})
-            const jobs = await getAllJobs()
+            const jobs = await getAllJobs("failed")
             for await (const job of jobs) {
-                if (await job.isFailed()) {
-                    await job.remove()
-                }
+                await job.remove()
             }
 
             await reply.edit("Jobs successfully removed!")

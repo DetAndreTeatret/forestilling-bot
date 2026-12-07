@@ -1,9 +1,7 @@
 import {ConsoleLogger} from "../util/logging.js"
 import {Redis} from "ioredis"
-import {Job, Queue, Worker} from "bullmq"
+import {Job, JobType, Queue, Worker} from "bullmq"
 import {inspect} from "util"
-
-export type JobState = Awaited<ReturnType<Job["getState"]>>
 
 export interface JobHandler<Data> {
     process(data: Data, job: Job<Data>): Promise<void>
@@ -58,13 +56,11 @@ export async function addJob<Data>(name: string, data: Data, delay?: number) {
     return job
 }
 
-export async function getAllJobs(...excludeStatus: JobState[]) {
-    const jobs = await queue.getJobs()
-    if (!excludeStatus) return jobs
-
-    return (await Promise.all(
-        jobs.map(async (j) => ({job: j, status: await j.getState()}))))
-        .filter(({status}) => !excludeStatus.includes(status)).map(({job}) => job)
+/**
+ * Get all jobs with one of the given statuses, or every job if no status is given
+ */
+export async function getAllJobs(...statuses: JobType[]) {
+    return queue.getJobs(statuses)
 }
 
 /**
