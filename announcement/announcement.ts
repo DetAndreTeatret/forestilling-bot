@@ -170,9 +170,8 @@ export async function activateAnnouncement(announcement: Announcement, channel: 
 
     announcementMessage.pin().catch(console.error)
 
-    const id = Math.floor(Math.random() * 1000)
     // It's time, activate all announcement forces
-    await createDatabaseAnnouncement(announcement, id, announcementMessage.id, naggersResolved)
+    const id = await createDatabaseAnnouncement(announcement, announcementMessage.id, naggersResolved)
 
     const deadline = parseAnnouncementDeadline(announcement.deadline)
     // If the deadline is in under 24h send the mail after 10 sec, if not the mail goes out after 24h

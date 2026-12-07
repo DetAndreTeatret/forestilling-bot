@@ -41,7 +41,7 @@ type DatabaseTables = "UserList" | "Settings" | "ShowDays" | "DayTimeShows" | "F
 export async function addEntry(table: DatabaseTables, ...params: (string | number | null | boolean)[]) {
     const query = "INSERT INTO " + table + " VALUES(" + params.map(() => "?") + ")"
     debugLogQuery(query)
-    await db.run(query, params)
+    return await db.run(query, params)
 }
 
 /**

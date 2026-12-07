@@ -3,10 +3,15 @@ import {Snowflake} from "discord.js"
 import {needNotNullOrUndefined} from "../util/util.js"
 import {addEntry, selectEntries, selectEntry, updateEntry} from "./sqlite.js"
 
-export async function createDatabaseAnnouncement(announcement: Announcement, id: number, messageID: Snowflake, resolvedNaggers: Snowflake[]) {
-    await addEntry("Announcements", id, announcement.owner.id, announcement.channel.id, messageID, announcement.title, announcement.content, needNotNullOrUndefined(announcement.legalEmojies, "createAnnouncement#legalEmojies"), resolvedNaggers.join(","), JSON.stringify([]), Date.now(), true)
+/**
+ * @return the id of the new announcement, assigned by the database
+ */
+export async function createDatabaseAnnouncement(announcement: Announcement, messageID: Snowflake, resolvedNaggers: Snowflake[]) {
+    // A null ID lets SQLite assign a unique one (AnnouncementID is an INTEGER PRIMARY KEY)
+    const result = await addEntry("Announcements", null, announcement.owner.id, announcement.channel.id, messageID, announcement.title, announcement.content, needNotNullOrUndefined(announcement.legalEmojies, "createAnnouncement#legalEmojies"), resolvedNaggers.join(","), JSON.stringify([]), Date.now(), true)
     // If the cache is not loaded yet, it will be loaded from the database (including this announcement) on first use
     activeAnnouncementsCache?.push(messageID)
+    return needNotNullOrUndefined(result.lastID, "createAnnouncement#lastID")
 }
 
 export async function editAnnouncement(data: AnnouncementContentData) {
