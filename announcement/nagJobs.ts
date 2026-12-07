@@ -1,6 +1,6 @@
 import {ConsoleLogger} from "../util/logging.js"
 import {discordClient} from "../discord/client.js"
-import {DatabaseUser, fetchUser} from "../database/user.js"
+import {fetchUser} from "../database/user.js"
 import {sendNagMail} from "../google/mail.js"
 import {Snowflake} from "discord.js"
 import {needNaggingData} from "../database/announcement.js"
@@ -30,10 +30,8 @@ interface NagJobData {
     announcementDeadline: string
     // Display name of the user who started the nagging in the first place...
     originalNagger: string
-    // Who am I nagging
-    userToNag: DatabaseUser | undefined
-    // Snowflake as backup if no user??
-    snowflakeBackup: Snowflake
+    // Who am I nagging, the user is looked up when the nag is sent
+    snowflakeToNag: Snowflake
     // Nag on discord?
     discord: boolean
     // Nag on mail?
@@ -72,7 +70,7 @@ export function registerNagJobs() {
     })
     registerJobHandler<NagJobData>("nag", {
         process: nag,
-        describe: j => `${j.originalNagger} is about to nag ${j.userToNag?.discordSnowflake ?? j.snowflakeBackup} on mail(${j.mail})/Discord(${j.discord}) in channel: ${j.announcementChannelID} -> message: ${j.announcementMessageID}`
+        describe: j => `${j.originalNagger} is about to nag ${j.snowflakeToNag} on mail(${j.mail})/Discord(${j.discord}) in channel: ${j.announcementChannelID} -> message: ${j.announcementMessageID}`
     })
 }
 
@@ -96,40 +94,34 @@ async function initiateNagging(data: NagInitiationJobData) {
     // The first two nags are always pre-determined
     if (data.step === -2) {
         announcementData.nagWho.forEach(snowflake => {
-            fetchUser(undefined, snowflake).then(who => {
-                addNagJob("nag", {
-                    step: data.step,
-                    announcement: data.announcement,
-                    announcementTitle: announcementData.title,
-                    announcementDeadline: data.announcementDeadline,
-                    originalNagger: member.nickname ?? member.displayName,
-                    userToNag: who,
-                    snowflakeBackup: snowflake,
-                    discord: false,
-                    mail: true,
-                    announcementChannelID: announcementData.announcementChannelID,
-                    announcementMessageID: announcementData.announcementMessageID
-                })
+            addNagJob("nag", {
+                step: data.step,
+                announcement: data.announcement,
+                announcementTitle: announcementData.title,
+                announcementDeadline: data.announcementDeadline,
+                originalNagger: member.nickname ?? member.displayName,
+                snowflakeToNag: snowflake,
+                discord: false,
+                mail: true,
+                announcementChannelID: announcementData.announcementChannelID,
+                announcementMessageID: announcementData.announcementMessageID
             })
         })
         return
     }
     if (data.step === -1) {
         announcementData.nagWho.forEach(snowflake => {
-            fetchUser(undefined, snowflake).then(who => {
-                addNagJob("nag", {
-                    step: data.step,
-                    announcement: data.announcement,
-                    announcementTitle: announcementData.title,
-                    announcementDeadline: data.announcementDeadline,
-                    originalNagger: member.nickname ?? member.displayName,
-                    userToNag: who,
-                    snowflakeBackup: snowflake,
-                    discord: true,
-                    mail: false,
-                    announcementChannelID: announcementData.announcementChannelID,
-                    announcementMessageID: announcementData.announcementMessageID
-                })
+            addNagJob("nag", {
+                step: data.step,
+                announcement: data.announcement,
+                announcementTitle: announcementData.title,
+                announcementDeadline: data.announcementDeadline,
+                originalNagger: member.nickname ?? member.displayName,
+                snowflakeToNag: snowflake,
+                discord: true,
+                mail: false,
+                announcementChannelID: announcementData.announcementChannelID,
+                announcementMessageID: announcementData.announcementMessageID
             })
         })
         addNagJob("initiateNagging", {
@@ -142,20 +134,17 @@ async function initiateNagging(data: NagInitiationJobData) {
 
     const nagAction = naggingRules.Quick[Math.min(data.step, naggingRules.Quick.length - 1)]
     announcementData.nagWho.forEach(snowflake => {
-        fetchUser(undefined, snowflake).then(who => {
-            addNagJob("nag", {
-                step: data.step,
-                announcement: data.announcement,
-                announcementTitle: announcementData.title,
-                announcementDeadline: data.announcementDeadline,
-                originalNagger: member.nickname ?? member.displayName,
-                userToNag: who,
-                snowflakeBackup: snowflake,
-                discord: nagAction.discord,
-                mail: nagAction.mail,
-                announcementChannelID: announcementData.announcementChannelID,
-                announcementMessageID: announcementData.announcementMessageID
-            })
+        addNagJob("nag", {
+            step: data.step,
+            announcement: data.announcement,
+            announcementTitle: announcementData.title,
+            announcementDeadline: data.announcementDeadline,
+            originalNagger: member.nickname ?? member.displayName,
+            snowflakeToNag: snowflake,
+            discord: nagAction.discord,
+            mail: nagAction.mail,
+            announcementChannelID: announcementData.announcementChannelID,
+            announcementMessageID: announcementData.announcementMessageID
         })
     })
 
@@ -173,24 +162,25 @@ async function nag(data: NagJobData) {
 
     // If we can't send a mail for some reason we send a discord message, as long as this nag does not already send a Discord message
     if (data.mail) {
-        if (!data.userToNag) {
+        const userToNag = await fetchUser(undefined, data.snowflakeToNag)
+        if (!userToNag) {
             naggingLogger.logLine(">>> Cant send mail for context " + JSON.stringify(data) + "\nTrying to send Discord message instead")
             data.discord = true
         } else {
-            const recipient =  (await scrapeUsers([data.userToNag._schedgeUpId]))[0]
+            const recipient =  (await scrapeUsers([userToNag.schedgeUpId]))[0]
             if (!recipient) throw new Error("Uh oh, cant find SchedgeUp user?!")
             if (recipient.emailAddress) {
                 await sendNagMail(recipient.emailAddress, messageLink, naggerName, getNaggingMessageContent(data.step, "Mail", naggerName, data.announcementTitle, data.announcementDeadline, messageLink))
-                await naggingLogger.logLine(">>> Sent Mail nag to " + data.userToNag.discordSnowflake + "//" + recipient.emailAddress)
+                await naggingLogger.logLine(">>> Sent Mail nag to " + userToNag.discordSnowflake + "//" + recipient.emailAddress)
             } else {
-                naggingLogger.logLine(">>> " + data.userToNag.userId + " does not have a linked e-mail, defaulting to Discord")
+                naggingLogger.logLine(">>> " + userToNag.userId + " does not have a linked e-mail, defaulting to Discord")
                 data.discord = true
             }
         }
     }
 
     if (data.discord) {
-        const snowflake = data.userToNag?.discordSnowflake ?? data.snowflakeBackup
+        const snowflake = data.snowflakeToNag
         await discordClient.users.send(snowflake, getNaggingMessageContent(data.step, "Discord", naggerName, data.announcementTitle, data.announcementDeadline, messageLink))
 
         await naggingLogger.logLine(">>> Sent Discord nag to " + snowflake)
