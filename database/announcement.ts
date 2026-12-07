@@ -64,7 +64,7 @@ export interface AnnouncementNaggingData {
 }
 
 export async function needNaggingData(announcementID: number): Promise<AnnouncementNaggingData> {
-    const result = await selectEntry("Announcements", "AnnouncementID=\"" + announcementID + "\"", ["DiscordUserSnowflake", "AnnouncementDiscordChannelSnowflake", "AnnouncementDiscordMessageSnowflake", "NonRespondants"])
+    const result = await selectEntry("Announcements", "AnnouncementID=\"" + announcementID + "\"", ["AnnouncementTitle", "DiscordUserSnowflake", "AnnouncementDiscordChannelSnowflake", "AnnouncementDiscordMessageSnowflake", "NonRespondants"])
     if (!result) throw new Error("Error when fetching nagging data of announcement")
     return {
         title: result["AnnouncementTitle"],
