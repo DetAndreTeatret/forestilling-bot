@@ -1,6 +1,5 @@
 import {ButtonInteraction, ChatInputCommandInteraction, InteractionResponse} from "discord.js"
-import {shortenText} from "./util.js"
-import {MAX_DISCORD_MESSAGE_LENGTH} from "../discord/client.js"
+import {MAX_DISCORD_MESSAGE_LENGTH, shortenText} from "./util.js"
 
 export interface Logger {
     /**

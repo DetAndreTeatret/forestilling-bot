@@ -89,12 +89,7 @@ async function checkFoodMails() {
         q: "from:" + needEnvVariable(EnvironmentVariable.EMAIL_ADDRESS_TO_FOODORDER) + ";label:unread"
     })
 
-    const messageInfos: gmail_v1.Schema$Message[] = []
-    if (mails.data.messages) {
-        for (let i = 0; i < mails.data.messages.length; i++) {
-            mails.data.messages.forEach(message => {messageInfos.push(message)})
-        }
-    }
+    const messageInfos: gmail_v1.Schema$Message[] = mails.data.messages ?? []
     if (messageInfos.length === 0) {
         logger.logLine("No interesting mails... ")
         return
