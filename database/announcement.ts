@@ -5,8 +5,8 @@ import {addEntry, selectEntries, selectEntry, updateEntry} from "./sqlite.js"
 
 export async function createDatabaseAnnouncement(announcement: Announcement, id: number, messageID: Snowflake, resolvedNaggers: Snowflake[]) {
     await addEntry("Announcements", id, announcement.owner.id, announcement.channel.id, messageID, announcement.title, announcement.content, needNotNullOrUndefined(announcement.legalEmojies, "createAnnouncement#legalEmojies"), resolvedNaggers.join(","), JSON.stringify([]), Date.now(), true)
-    if (!activeAnnouncementsCache) activeAnnouncementsCache = [messageID]
-    else activeAnnouncementsCache.push(messageID)
+    // If the cache is not loaded yet, it will be loaded from the database (including this announcement) on first use
+    activeAnnouncementsCache?.push(messageID)
 }
 
 export async function editAnnouncement(data: AnnouncementContentData) {
