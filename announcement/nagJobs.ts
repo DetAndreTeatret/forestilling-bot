@@ -3,7 +3,7 @@ import {discordClient, postUrgentDebug} from "../discord/client.js"
 import {fetchUser} from "../database/user.js"
 import {sendNagMail} from "../google/mail.js"
 import {Snowflake} from "discord.js"
-import {needNaggingData} from "../database/announcement.js"
+import {isAnnouncementActive, needNaggingData} from "../database/announcement.js"
 import {isAnnouncementMessageDeleted, naggingRules, stopAnnouncement} from "./announcement.js"
 import {scrapeUsers} from "schedgeup-scraper"
 import {addJob, quickPrettyMs, registerJobHandler, removeJobs} from "../queue/messageQueue.js"
@@ -61,7 +61,17 @@ const naggingLogger = new ConsoleLogger("[BullMQ]")
  */
 export function registerNagJobs() {
     registerJobHandler<NagInitiationJobData>("initiateNagging", {
-        process: initiateNagging,
+        process: async (data, job) => {
+            try {
+                await initiateNagging(data)
+            } catch (error) {
+                // attemptsMade counts earlier failed attempts, so this is the last attempt if it equals attempts - 1
+                if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
+                    await postUrgentDebug(`Masing for kunngjøring ${data.announcement} feilet på steg ${data.step} etter ${job.attemptsMade + 1} forsøk og er stoppet: ${error}`).catch(console.error)
+                }
+                throw error
+            }
+        },
         describe: (j, job) => {
             // job.delay returns the delay specified at job creation, so we have to calculate the expected delay from this point in time ourselves
             const scheduledExecute = job.delay - (Date.now() - job.timestamp)
@@ -75,9 +85,13 @@ export function registerNagJobs() {
 }
 
 async function initiateNagging(data: NagInitiationJobData) {
-    const announcementData = await needNaggingData(data.announcement)
+    // A stopped announcement might still have a job left, e.g. if it was added while the announcement was stopped
+    if (!(await isAnnouncementActive(data.announcement))) {
+        await naggingLogger.logLine(`Announcement ${data.announcement} is no longer active, skipping nag initiation at step ${data.step}`)
+        return
+    }
 
-    const member = await discordClient.guild.members.fetch(announcementData.originalNagger)
+    const announcementData = await needNaggingData(data.announcement)
 
     // If no-one is left to nag just stop the announcement and exit
     if (announcementData.nagWho.length <= 0) {
@@ -91,55 +105,35 @@ async function initiateNagging(data: NagInitiationJobData) {
         return
     }
 
-    // The first two nags are always pre-determined
-    if (data.step === -2) {
-        announcementData.nagWho.forEach(snowflake => {
-            addNagJob("nag", {
-                step: data.step,
-                announcement: data.announcement,
-                announcementTitle: announcementData.title,
-                announcementDeadline: data.announcementDeadline,
-                originalNagger: member.nickname ?? member.displayName,
-                snowflakeToNag: snowflake,
-                discord: false,
-                mail: true,
-                announcementChannelID: announcementData.announcementChannelID,
-                announcementMessageID: announcementData.announcementMessageID
-            })
-        })
-        return
-    }
-    if (data.step === -1) {
-        announcementData.nagWho.forEach(snowflake => {
-            addNagJob("nag", {
-                step: data.step,
-                announcement: data.announcement,
-                announcementTitle: announcementData.title,
-                announcementDeadline: data.announcementDeadline,
-                originalNagger: member.nickname ?? member.displayName,
-                snowflakeToNag: snowflake,
-                discord: true,
-                mail: false,
-                announcementChannelID: announcementData.announcementChannelID,
-                announcementMessageID: announcementData.announcementMessageID
-            })
-        })
+    // Schedule the next round before nagging, so an error in this round can't stop the nagging for good.
+    // Step -2 is only an initial reminder and has no next round, step -1 is scheduled when the announcement is activated.
+    if (data.step >= -1) {
+        const nextStep = data.step + 1
         addNagJob("initiateNagging", {
             announcementDeadline: data.announcementDeadline,
             announcement: data.announcement,
-            step: 0
-        }, new Date(Date.now() + naggingRules.Quick[0].hours * 60 * 60 * 1000))
-        return
+            step: nextStep
+        }, new Date(Date.now() + naggingRules.Quick[Math.min(nextStep, naggingRules.Quick.length - 1)].hours * 60 * 60 * 1000))
     }
 
-    const nagAction = naggingRules.Quick[Math.min(data.step, naggingRules.Quick.length - 1)]
+    // The first two nags are always pre-determined, the rest follow the nagging rule
+    const nagAction = data.step === -2 ? {discord: false, mail: true}
+        : data.step === -1 ? {discord: true, mail: false}
+            : naggingRules.Quick[Math.min(data.step, naggingRules.Quick.length - 1)]
+
+    // The owner might have left the server, that should not stop the nagging
+    const naggerName = await discordClient.guild.members.fetch(announcementData.originalNagger)
+        .then(member => member.nickname ?? member.displayName)
+        .catch(() => discordClient.users.fetch(announcementData.originalNagger).then(user => user.displayName))
+        .catch(() => "Noen")
+
     announcementData.nagWho.forEach(snowflake => {
         addNagJob("nag", {
             step: data.step,
             announcement: data.announcement,
             announcementTitle: announcementData.title,
             announcementDeadline: data.announcementDeadline,
-            originalNagger: member.nickname ?? member.displayName,
+            originalNagger: naggerName,
             snowflakeToNag: snowflake,
             discord: nagAction.discord,
             mail: nagAction.mail,
@@ -147,12 +141,6 @@ async function initiateNagging(data: NagInitiationJobData) {
             announcementMessageID: announcementData.announcementMessageID
         })
     })
-
-    addNagJob("initiateNagging", {
-        announcementDeadline: data.announcementDeadline,
-        announcement: data.announcement,
-        step: data.step + 1
-    }, new Date(Date.now() + naggingRules.Quick[Math.min(data.step + 1, naggingRules.Quick.length - 1)].hours * 60 * 60 * 1000))
 }
 
 async function nag(data: NagJobData) {
@@ -241,8 +229,17 @@ export function addNagJob(name: "initiateNagging" | "nag", data: NagJobDataTypes
         delay = Number(deadlineClone) - Number(new Date())
     }
 
+    // Nag initiations are retried, so a temporary error (e.g. Discord being down) does not stop the nagging for good.
+    // The id makes sure the same step for an announcement is only ever queued once.
+    // Single nags are not retried, a retry could send the same mail again.
+    const options = name === "initiateNagging" ? {
+        jobId: `initiateNagging-${data.announcement}-${(data as NagInitiationJobData).step}`,
+        attempts: 5,
+        backoff: {type: "exponential", delay: 5 * 60 * 1000} // 5, 10, 20 and 40 minutes
+    } : undefined
+
     // A failing queue should not take the whole bot down, but a lost job means someone is not nagged
-    addJob(name, data, delay).catch(async error => {
+    addJob(name, data, delay, options).catch(async error => {
         await naggingLogger.logWarning("Could not add " + name + " job for announcement " + data.announcement + ": " + error)
         await postUrgentDebug("Klarte ikke å legge til " + name + "-jobb for kunngjøring " + data.announcement + ": " + error).catch(console.error)
     })

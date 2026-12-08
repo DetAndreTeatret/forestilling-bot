@@ -1,6 +1,6 @@
 import {ConsoleLogger} from "../util/logging.js"
 import {Redis} from "ioredis"
-import {Job, JobType, Queue, Worker} from "bullmq"
+import {Job, JobsOptions, JobType, Queue, Worker} from "bullmq"
 import {inspect} from "util"
 
 export interface JobHandler<Data> {
@@ -52,9 +52,10 @@ export async function shutdownMessageQueue() {
 
 /**
  * Add a job to the queue, if a delay (in ms) is provided the job will be delayed accordingly.
+ * Extra options can be given, e.g. a jobId (a job with an existing id is not added again) or retry attempts.
  */
-export async function addJob<Data>(name: string, data: Data, delay?: number) {
-    const job = await queue.add(name, data, {delay: delay ?? 1})
+export async function addJob<Data>(name: string, data: Data, delay?: number, options?: Pick<JobsOptions, "jobId" | "attempts" | "backoff">) {
+    const job = await queue.add(name, data, {...options, delay: delay ?? 1})
     messageQueueLogger.logLine("Added new " + name + " job to be executed " + (delay ? "in " + quickPrettyMs(job.delay) : "ASAP"))
     return job
 }

@@ -63,6 +63,11 @@ export interface AnnouncementNaggingData {
     announcementMessageID: Snowflake
 }
 
+export async function isAnnouncementActive(announcementID: number) {
+    const result = await selectEntry("Announcements", "AnnouncementID=\"" + announcementID + "\"", ["IsActive"])
+    return !!result && Boolean(Number(result["IsActive"]))
+}
+
 export async function needNaggingData(announcementID: number): Promise<AnnouncementNaggingData> {
     const result = await selectEntry("Announcements", "AnnouncementID=\"" + announcementID + "\"", ["AnnouncementTitle", "DiscordUserSnowflake", "AnnouncementDiscordChannelSnowflake", "AnnouncementDiscordMessageSnowflake", "NonRespondants"])
     if (!result) throw new Error("Error when fetching nagging data of announcement")

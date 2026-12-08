@@ -6,7 +6,6 @@ import {
     StringSelectMenuOptionBuilder,
 } from "discord.js"
 import {getAllJobs} from "../../queue/messageQueue.js"
-import {NagInitiationJobData} from "../../announcement/nagJobs.js"
 import {inspect} from "util"
 import {needAllAnnouncementContents} from "../../database/announcement.js"
 
@@ -39,21 +38,12 @@ export async function execute(interaction: ChatInputCommandInteraction) {
         placeholder: "Trykk her for å se en liste over aktive kunngjøringer"
     })
 
-    const foundAnnouncements: number[] = []
-
-    jobPicker.addOptions(jobs.filter(j => j.name === "initiateNagging")
-        .map(job => {
-            const data = job.data as NagInitiationJobData
-            const contentData = contentDatas.find(c => c.id === data.announcement && !foundAnnouncements.includes(data.announcement))!
-            if (!contentData) return undefined
-            foundAnnouncements.push(data.announcement)
-            return new StringSelectMenuOptionBuilder({
-                label: contentData.title,
-                value: String(data.announcement)
-            })
-        })
-        .filter(j => j !== undefined)
-    )
+    // Listed from the database, so an announcement can still be managed if its nag jobs are gone.
+    // A select menu can hold max 25 options, and a label max 100 characters
+    jobPicker.addOptions(contentDatas.slice(0, 25).map(contentData => new StringSelectMenuOptionBuilder({
+        label: contentData.title.slice(0, 100),
+        value: String(contentData.id)
+    })))
 
     const jobDebugButton = new ButtonBuilder({
         customId: "announcementEdit-button-jobsdebug",
