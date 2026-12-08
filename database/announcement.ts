@@ -179,7 +179,7 @@ export async function removeNonRespondant(announcementMessageID: Snowflake, disc
     if (!data) {
         respondantData.push(singleResponseData)
     } else {
-        respondantData[respondantData.indexOf(data)] = data
+        respondantData[respondantData.indexOf(data)] = singleResponseData
     }
 
     await updateEntry("Announcements",
@@ -201,8 +201,7 @@ export async function addNonRespondant(announcementMessageID: Snowflake, discord
     }
     nonRespondants.push(discordID)
 
-    const respondantData: RespondantData[] = JSON.parse(result["RespondantData"])
-    respondantData.filter(d => d.respondant !== discordID)
+    const respondantData: RespondantData[] = JSON.parse(result["RespondantData"]).filter((d: RespondantData) => d.respondant !== discordID)
 
     await updateEntry("Announcements", "AnnouncementDiscordMessageSnowflake=\"" + announcementMessageID + "\"", ["NonRespondants", "RespondantData"], [nonRespondants.join(","), JSON.stringify(respondantData)])
 }

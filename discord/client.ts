@@ -332,8 +332,9 @@ async function checkReactionsSinceRestart(guild: Guild, announcement: Announceme
 
         // Users who appear once, are either unchanged or new respondants!
         if (userReactions.length === 1) {
-            // Check if response is new or old
-            if (!announcement.respondantData.find(data => data.respondant === snowflake)) {
+            // Check if response is new or old. The non-respondant list is the source of truth, respondantData may still
+            // hold a stale response for users who removed their answer (stored before this was fixed)
+            if (announcement.nonRespondants.includes(snowflake)) {
                 // New response!
                 const emoji = userReactions[0].emoji
                 await removeNonRespondant(announcement.announcementMessageID, snowflake, {respondant: snowflake, lastResponseEmoji: emoji.id ?? emoji.name ?? "Unknown Emoji", lastResponseTime: Date.now()})
