@@ -21,14 +21,14 @@
     "dotenv": "18.0.10",
     "google-auth-library": "11.4.0",
     "ioredis": "^6.0.0",
-    "mailparser": "3.14.2",
+    "mailparser": "3.15.4",
     "nodemailer": "10.6.0",
     "sqlite": "5.1.1",
     "sqlite3": "6.0.1"
   },
   "//": "TODO: two versions of TS are imported since TS7.0 does not include the api eslint needs to work, the api should be added in TS7.1, and the the import for TS6 can be removed",
   "devDependencies": {
-    "@types/mailparser": "3.9.0",
+    "@types/mailparser": "3.10.0",
     "@types/nodemailer": "8.0.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "eslint": "^10.15.0",
