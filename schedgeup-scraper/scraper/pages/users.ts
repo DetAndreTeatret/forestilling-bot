@@ -21,12 +21,37 @@ class SchedgeUpUser {
     }
 }
 
+// This gets called quite a lot (e.g. for every nag), and scraping all user pages is slow and holds the browser lock,
+// so we make a primitive in memory cache of the full user list.
+// SchedgeUp does not tell us when users change, so this cache can't be updated as changes happen, it expires after a few minutes instead.
+// Calls made while a scrape is running share that scrape instead of starting their own.
+const USERS_CACHE_TTL_MS = 3 * 60 * 1000
+let usersCache: undefined | { users: SchedgeUpUser[], expiresAt: number } = undefined
+let runningScrape: undefined | Promise<SchedgeUpUser[]> = undefined
+
 /**
  * Scrape users from the "All Users" page, alternatively pass an array of user ids to include to discard any unnecessary users
  * @param users user ids to include in the result, will ignore all users not included in this array if present
  */
 export async function scrapeUsers(users?: string[]): Promise<SchedgeUpUser[]> {
-    return withSchedgeUpPage(() => scrapeUsersOnPage(users))
+    const allUsers = await getAllUsers()
+    return users === undefined ? [...allUsers] : allUsers.filter(user => users.includes(user.userId))
+}
+
+async function getAllUsers(): Promise<SchedgeUpUser[]> {
+    if (usersCache && Date.now() < usersCache.expiresAt) return usersCache.users
+    if (runningScrape) return runningScrape
+
+    runningScrape = withSchedgeUpPage(() => scrapeUsersOnPage())
+        .then(users => {
+            usersCache = {users, expiresAt: Date.now() + USERS_CACHE_TTL_MS}
+            return users
+        })
+        .finally(() => {
+            runningScrape = undefined
+        })
+
+    return runningScrape
 }
 
 async function scrapeUsersOnPage(users?: string[]): Promise<SchedgeUpUser[]> {
